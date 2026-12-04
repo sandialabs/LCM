@@ -1439,18 +1439,58 @@ thresholds $\ge 1$). The two structural criteria --- tilt angle
 (bit 0x08, \texttt{Critical Angle}) and displacement norm (bit 0x10,
 \texttt{Maximum Displacement}), which detect toppled or departed
 blocks --- are not constitutive and carry over from
-\texttt{J2Erosion} unchanged, as does the element-death bookkeeping:
+\texttt{J2Erosion} unchanged. The tilt angle is the rotation angle
+$\theta = \arccos[(\operatorname{tr} R - 1)/2]$ of the rotation $R$
+of the polar decomposition $F = R U$, compared with the limit in
+radians; it requires finite deformation. The displacement criterion
+trips when $\lVert u \rVert$ exceeds its limit. The element-death
+bookkeeping also carries over unchanged:
 tripped modes accumulate in the per-point \texttt{failure\_modes}
-bitmask (an STK-backed element state), the per-cell
+bitmask (an STK-backed element state), and each mode is recorded once
+per point over the whole run. The per-cell
 \texttt{failure\_state} diagnostic encodes per-mode trip counts in
-decimal digits, and a cell dies (\texttt{cell\_death} = 1, with live
-propagation into the assembly's death-status vector so Newton stops
-assembling condemned cells mid-step) when a user-settable number of
-its integration points have failed
-(\texttt{Failed Integration Points For Death}, default: all). All
-criteria branch on Sacado values so the residual and Jacobian
-evaluations take identical paths, and the death states are consumed
-by the ACE solver and scatter machinery without modification.
+decimal digits: bit 0x01 counts 1, bit 0x02 counts 10, and so on to
+bit 0x40, which counts $10^6$. A cell is marked for removal when a
+user-settable number of its integration points have failed
+(\texttt{Failed Integration Points For Death}; the default 0 means
+all, and a value above the number of points is reduced to it). Deaths are decided only
+in the state pass that follows a converged step, never inside a
+Newton solve: the set of active cells is fixed during each solve, and
+a newly dead cell (\texttt{cell\_death} = 1) is written to the
+death-status vector, from which the scatter evaluators omit it from
+assembly from then on. A cell removed inside a solve would leave a
+singular tangent with unconstrained degrees of freedom (GitHub
+\#114). All criteria branch on Sacado values so the residual and
+Jacobian evaluations take identical paths, and the death states are
+consumed by the ACE solver and scatter machinery without
+modification.
+
+\paragraph{Gradual death and disabled erosion.}
+Two options, shared with \texttt{J2Erosion}, change how a marked cell
+is removed or whether any cell is removed:
+\begin{itemize}
+\item \texttt{Death Steps} $n_d$ (default 1). With $n_d = 1$ a marked
+  cell is removed at once. With $n_d > 1$ a per-cell decay factor
+  $d$, starting at 1, decreases by $1/n_d$ at each accepted step
+  while the cell is marked, and the stress the cell stores is
+  $d_n\,\sigma$, scaled by the factor at the start of the step and
+  therefore constant within it. Because $\sigma$ carries the
+  automatic-differentiation derivatives, the cell's residual force
+  and its tangent are scaled together, and the cell sheds its load
+  over $n_d$ steps instead of within one iterate. The internal state
+  ($F^p$, $\alpha$, $\kappa$) is stored unscaled, so the material
+  state stays valid until removal. The cell is dead
+  (\texttt{cell\_death} = 1) when $d$ reaches 0, and it is omitted
+  from assembly in that same state pass, so it is never assembled at
+  zero stiffness. The factor is written as \texttt{death\_decay}
+  with \texttt{Output Death Decay: true}.
+\item \texttt{Disable Erosion} (default false). When true, no
+  criterion trips: the \texttt{failure\_modes} bitmask and
+  \texttt{failure\_state} are left unchanged, so no cell is marked
+  or removed. The indicators are still computed and can be written
+  to the output, which makes the option useful for observing where
+  the criteria would trip without removing material.
+\end{itemize}
 
 \paragraph{The ACE environment.}
 The kernel reads the same environmental data as \texttt{J2Erosion}.
@@ -1517,7 +1557,10 @@ Input name & Default & Meaning \\
   total isochoric stretch, $> 1$ \\
 \texttt{Failed Integration Points For Death} & 0 (= all) &
   per-cell death threshold \\
-\texttt{Disable Erosion} & false & criteria never trip \\
+\texttt{Death Steps} & 1 &
+  accepted steps over which a marked cell's stress decays to 0 \\
+\texttt{Disable Erosion} & false &
+  criteria never trip; indicators still computed \\
 \midrule
 \texttt{ACE Z Depth File} & --- & $z$ profile abscissae \\
 \texttt{ACE Porosity File}, \texttt{ACE Peat File} & --- &

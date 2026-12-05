@@ -6,7 +6,7 @@ LCM:
     # Ice-volume-fraction verification: the SAME porosity(z) profile as
     # materials_permafrost_porosity.yaml, but with DISTINCT end members,
     # so the profile reaches the cohesion/bonding and elasticity
-    # parameters through phi = S n / n_ref and not only the crushable
+    # parameters through phi_ice = S n / n_ref and not only the crushable
     # volume W. Ice saturation is held at 1.0, so every difference
     # between the two Gauss-point z-groups is porosity, which is exactly
     # what the saturation alone could not express. With n_ref = 0.10 the

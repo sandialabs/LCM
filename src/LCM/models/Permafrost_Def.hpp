@@ -13,12 +13,12 @@
 // Model".
 //
 // Parameter map. Two interpolation variables, one per mechanism group:
-// the ice VOLUME fraction phi = S n / n_ref (n the current porosity,
+// the ice VOLUME fraction phi_ice = S n / n_ref (n the current porosity,
 // n_ref the required Reference Porosity at which the end members were
 // calibrated) for what ice cementation controls, and the ice SATURATION
 // S for what pore collapse controls.
-//   cohesion/bonding  A, C, N, calpha     linear in phi
-//   elasticity        G(phi), K(phi) log-linear; effective nu
+//   cohesion/bonding  A, C, N, calpha     linear in phi_ice
+//   elasticity        G(phi_ice), K(phi_ice) log-linear; effective nu
 //                     capped at nu_max (default 0.45) preserving G
 //   crush             kappa0, W, D1       linear in S
 //   friction/shape    D, theta, L, phi,   thawed (sediment skeleton)
@@ -28,7 +28,7 @@
 // previous converged kappa, so the parameters are explicit in the
 // plastic state. Compaction enters as the FRACTION of the crushable
 // volume consumed, which is the only form that does not assume W = n_0.
-// With n = n_ref and no compaction, phi = S and the map reduces to the
+// With n = n_ref and no compaction, phi_ice = S and the map reduces to the
 // pre-2026-08 saturation map exactly.
 //
 // Ice saturation comes from the ACE_Ice_Saturation field
@@ -619,24 +619,25 @@ PermafrostKernel<EvalT, Traits>::operator()(int cell, int pt) const
   // Parameter map (see the file banner). Two interpolation variables,
   // one per mechanism group:
   //
-  //   phi = S n / n_ref   ice volume fraction, drives the cohesion and
-  //                       bonding group (A, C, N, c^alpha) and the
-  //                       elasticity, because what those represent is
-  //                       ice cementing grain contacts, and the amount
-  //                       of cement per unit volume is what S alone
-  //                       cannot express: two points at S = 1 and
-  //                       porosities 0.2 and 0.6 hold three times
-  //                       different ice and are not equally bonded.
+  //   phi_ice = S n / n_ref   ice volume fraction, drives the cohesion
+  //                           and bonding group (A, C, N, c^alpha) and
+  //                           the elasticity, because what those
+  //                           represent is ice cementing grain contacts,
+  //                           and the amount of cement per unit volume is
+  //                           what S alone cannot express: two points at
+  //                           S = 1 and porosities 0.2 and 0.6 hold three
+  //                           times different ice and are not equally
+  //                           bonded.
   //
-  //   S                   ice saturation, drives the pore-collapse group
-  //                       (kappa0, W, D1). The crush curve already
-  //                       carries the compaction history in kappa;
-  //                       feeding compaction back in through the
-  //                       parameters would double-count it, and would
-  //                       push the parameters toward the thawed member
-  //                       (loose saturated sediment) exactly when the
-  //                       material is densifying, which is the wrong
-  //                       direction.
+  //   S                       ice saturation, drives the pore-collapse
+  //                           group (kappa0, W, D1). The crush curve
+  //                           already carries the compaction history in
+  //                           kappa; feeding compaction back in through
+  //                           the parameters would double-count it, and
+  //                           would push the parameters toward the thawed
+  //                           member (loose saturated sediment) exactly
+  //                           when the material is densifying, which is
+  //                           the wrong direction.
   //
   // Elasticity from the (K, G) split: both moduli interpolate
   // geometrically (log-linearly) between the end members, the
@@ -645,10 +646,10 @@ PermafrostKernel<EvalT, Traits>::operator()(int cell, int pt) const
   // calibration guidance for the thawed K. The effective Poisson ratio
   // is capped at nu_max, preserving G (the trusted physics) and
   // reducing K.
-  auto map_params = [&](ScalarT const& f_vol, ScalarT const& f_sat) {
+  auto map_params = [&](ScalarT const& phi_ice, ScalarT const& f_sat) {
     CapParameters<ScalarT> P;
-    ScalarT Kmod = std::exp((1.0 - f_vol) * std::log(ScalarT(thawed_.K)) + f_vol * std::log(ScalarT(frozen_.K)));
-    ScalarT const Gmod = std::exp((1.0 - f_vol) * std::log(ScalarT(thawed_.G)) + f_vol * std::log(ScalarT(frozen_.G)));
+    ScalarT Kmod = std::exp((1.0 - phi_ice) * std::log(ScalarT(thawed_.K)) + phi_ice * std::log(ScalarT(frozen_.K)));
+    ScalarT const Gmod = std::exp((1.0 - phi_ice) * std::log(ScalarT(thawed_.G)) + phi_ice * std::log(ScalarT(frozen_.G)));
     ScalarT nu = (3.0 * Kmod - 2.0 * Gmod) / (2.0 * (3.0 * Kmod + Gmod));
     if (nu > nu_max_) {
       nu   = nu_max_;
@@ -656,10 +657,10 @@ PermafrostKernel<EvalT, Traits>::operator()(int cell, int pt) const
     }
     P.lame   = Kmod - 2.0 * Gmod / 3.0;
     P.mu     = Gmod;
-    P.A      = (1.0 - f_vol) * thawed_.A + f_vol * frozen_.A;
-    P.C      = (1.0 - f_vol) * thawed_.C + f_vol * frozen_.C;
-    P.N      = (1.0 - f_vol) * thawed_.N + f_vol * frozen_.N;
-    P.calpha = (1.0 - f_vol) * thawed_.calpha + f_vol * frozen_.calpha;
+    P.A      = (1.0 - phi_ice) * thawed_.A + phi_ice * frozen_.A;
+    P.C      = (1.0 - phi_ice) * thawed_.C + phi_ice * frozen_.C;
+    P.N      = (1.0 - phi_ice) * thawed_.N + phi_ice * frozen_.N;
+    P.calpha = (1.0 - phi_ice) * thawed_.calpha + phi_ice * frozen_.calpha;
     P.kappa0 = (1.0 - f_sat) * thawed_.kappa0 + f_sat * frozen_.kappa0;
     P.W      = (1.0 - f_sat) * thawed_.W + f_sat * frozen_.W;
     P.D1     = (1.0 - f_sat) * thawed_.D1 + f_sat * frozen_.D1;
@@ -695,12 +696,12 @@ PermafrostKernel<EvalT, Traits>::operator()(int cell, int pt) const
 
   // Local initial (uncrushed) porosity. The ACE depth profile is the
   // source where one is given; with none, the calibration porosity is
-  // used, which makes phi = S identically and recovers the pre-2026-08
+  // used, which makes phi_ice = S identically and recovers the pre-2026-08
   // map. It is also what the profile overrides W with below, so with a
   // profile n = n_0 exp(D1 dX - D2 dX^2) stays positive by construction.
   RealType const n_initial = porosity > 0.0 ? porosity : reference_porosity_;
 
-  // Ice volume fraction phi = S n / n_ref, with the current porosity
+  // Ice volume fraction phi_ice = S n / n_ref, with the current porosity
   //
   //   n = n_0 (1 - |eps_v^p| / W).
   //
@@ -727,29 +728,30 @@ PermafrostKernel<EvalT, Traits>::operator()(int cell, int pt) const
   //   - the crush curve is evaluated on the pure-S map, map_params(S, S).
   //     That is the map the pore-collapse group actually uses, and it
   //     breaks what would otherwise be a circular definition: W is one of
-  //     the interpolated parameters, so a phi built from W(phi) would be
-  //     implicit, and self-reinforcing (crushing lowers phi, which lowers
-  //     W, which raises |eps_v^p|/W, which lowers phi again).
-  auto ice_fraction = [&](ScalarT const& S) {
+  //     the interpolated parameters, so a phi_ice built from W(phi_ice)
+  //     would be implicit, and self-reinforcing (crushing lowers phi_ice,
+  //     which lowers W, which raises |eps_v^p|/W, which lowers phi_ice
+  //     again).
+  auto ice_volume_fraction = [&](ScalarT const& S) {
     CapParameters<ScalarT> const Ps  = map_params(S, S);
     ScalarT const                evp = CapIntegrator<ScalarT>::compute_evp(Ps, kappa_old);
     ScalarT                      crushed{0.0};
     if (Ps.W > 0.0) crushed = -evp / Ps.W;
     if (crushed < 0.0) crushed = 0.0;
     if (crushed > 1.0) crushed = 1.0;
-    ScalarT phi = S * n_initial * (1.0 - crushed) / reference_porosity_;
-    if (phi < 0.0) phi = 0.0;
-    if (phi > 1.0) phi = 1.0;
-    return phi;
+    ScalarT phi_ice = S * n_initial * (1.0 - crushed) / reference_porosity_;
+    if (phi_ice < 0.0) phi_ice = 0.0;
+    if (phi_ice > 1.0) phi_ice = 1.0;
+    return phi_ice;
   };
 
-  ScalarT const phi_old = ice_fraction(f_old);
-  ScalarT const phi_new = ice_fraction(f_ice);
+  ScalarT const phi_ice_old = ice_volume_fraction(f_old);
+  ScalarT const phi_ice_new = ice_volume_fraction(f_ice);
 
-  ice_volume_fraction_(cell, pt) = phi_new;
+  ice_volume_fraction_(cell, pt) = phi_ice_new;
 
-  CapParameters<ScalarT> P0 = map_params(phi_old, f_old);
-  CapParameters<ScalarT> P1 = map_params(phi_new, f_ice);
+  CapParameters<ScalarT> P0 = map_params(phi_ice_old, f_old);
+  CapParameters<ScalarT> P1 = map_params(phi_ice_new, f_ice);
 
   // Softening: the coherence converged at the previous step reduces the
   // cohesive group of both parameter sets (an explicit lag of one step,

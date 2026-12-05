@@ -344,7 +344,7 @@ def porosity_main(exo):
 def volfrac_main(exo):
     """Ice volume fraction driving the parameter map. Same porosity(z)
     profile as porosity_main, but the end members DIFFER, so the profile
-    reaches cohesion, bonding and elasticity through phi = S n / n_ref
+    reaches cohesion, bonding and elasticity through phi_ice = S n / n_ref
     and not only the crushable volume W. Saturation is constant at 1.0,
     so the two Gauss-point z-groups differ by porosity alone: shallow
     (n = 0.10 = n_ref) sits at the frozen end member, deep (n = 0.04)
@@ -379,33 +379,33 @@ def volfrac_main(exo):
     for w in w_qp:
         # Mirror the kernel's ACE override: the porosity profile sets W at
         # the point, on BOTH end members, so every interpolation of W
-        # returns w and the crush curve behind phi sees w as well.
+        # returns w and the crush curve behind phi_ice sees w as well.
         frozen = dict(ref.SALEM_END, W=w)
         thawed = dict(ref.THAWED_TEST_END, W=w)
         hist = ref.drive_permafrost(eps, lambda time: 1.0, nsteps,
                                     frozen, thawed,
                                     ref.THAWED_TEST_SHARED,
                                     n_ref=N_REF, n0=w)
-        # phi as the kernel writes it: formed from the saturation of this
+        # phi_ice as the kernel writes it: formed from the saturation of this
         # step and the kappa converged at the START of it, so entry n uses
         # the kappa of entry n-1 (entry 0 uses its own, the initial state).
-        phis = []
+        phis_ice = []
         for n, h in enumerate(hist):
             kap = hist[max(0, n - 1)][2]
-            phis.append(ref.ice_volume_fraction(1.0, kap, frozen, thawed,
+            phis_ice.append(ref.ice_volume_fraction(1.0, kap, frozen, thawed,
                                                 ref.THAWED_TEST_SHARED,
                                                 N_REF, w))
         series[w] = dict(
             sxx=np.array([h[1][0, 0] for h in hist]),
             kappa=np.array([h[2] for h in hist]),
             evp=np.array([h[3] for h in hist]),
-            phi=np.array(phis))
+            phi_ice=np.array(phis_ice))
 
     # The two groups must actually be driven apart by porosity, or the
-    # comparison below would pass on a kernel that ignored phi entirely.
-    spread = abs(series[w_qp[0]]['phi'][0] - series[w_qp[1]]['phi'][0])
-    print(f'  phi at t=0: ' +
-          ', '.join(f'n={w:.3f} -> {series[w]["phi"][0]:.4f}' for w in w_qp) +
+    # comparison below would pass on a kernel that ignored phi_ice entirely.
+    spread = abs(series[w_qp[0]]['phi_ice'][0] - series[w_qp[1]]['phi_ice'][0])
+    print(f'  phi_ice at t=0: ' +
+          ', '.join(f'n={w:.3f} -> {series[w]["phi_ice"][0]:.4f}' for w in w_qp) +
           f'   (spread {spread:.4f})')
     if spread < 0.1:
         print('  the two z-groups are not separated by porosity  [FAIL]')
@@ -413,7 +413,7 @@ def volfrac_main(exo):
 
     for key, exo_name in (('sxx', 'Cauchy_Stress_1'), ('kappa', 'Cap_Parameter'),
                           ('evp', 'volPlastic_Strain'),
-                          ('phi', 'Ice_Volume_Fraction')):
+                          ('phi_ice', 'Ice_Volume_Fraction')):
         o_sorted = np.sort(np.array(
             [[series[w][key][i] for w in w_qp for _ in range(4)]
              for i in range(len(t))]), axis=1)

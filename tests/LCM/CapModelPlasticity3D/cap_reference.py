@@ -521,29 +521,31 @@ def ce_apply(P, eps):
     return P.lame * np.trace(eps) * I3 + 2.0 * P.mu * eps
 
 
-def permafrost_map(f, frozen, thawed, shared, nu_max=0.45, fp=None):
+def permafrost_map(phi_ice, frozen, thawed, shared, nu_max=0.45, S=None):
     """Parameter map, mirroring the Permafrost kernel exactly. Two
-    interpolation variables: f is the ice VOLUME fraction and drives
-    cohesion/bonding (A, C, N, calpha) and elasticity; fp is the ice
-    SATURATION and drives pore collapse (kappa0, W, D1). fp defaults to
-    f, which is the pure-saturation map. Friction/shape come from the
-    (thawed) sediment skeleton; G and K are log-linear in f with the
-    effective Poisson ratio capped at nu_max preserving G;
-    lame = K - 2G/3, mu = G."""
-    if fp is None:
-        fp = f
-    K = np.exp((1.0 - f) * np.log(thawed['K']) + f * np.log(frozen['K']))
-    G = np.exp((1.0 - f) * np.log(thawed['G']) + f * np.log(frozen['G']))
+    interpolation variables: phi_ice is the ice VOLUME fraction and
+    drives cohesion/bonding (A, C, N, calpha) and elasticity; S is the
+    ice SATURATION and drives pore collapse (kappa0, W, D1). S defaults
+    to phi_ice, which is the pure-saturation map. Friction/shape come
+    from the (thawed) sediment skeleton; G and K are log-linear in
+    phi_ice with the effective Poisson ratio capped at nu_max preserving
+    G; lame = K - 2G/3, mu = G."""
+    if S is None:
+        S = phi_ice
+    K = np.exp((1.0 - phi_ice) * np.log(thawed['K'])
+               + phi_ice * np.log(frozen['K']))
+    G = np.exp((1.0 - phi_ice) * np.log(thawed['G'])
+               + phi_ice * np.log(frozen['G']))
     nu = (3.0 * K - 2.0 * G) / (2.0 * (3.0 * K + G))
     if nu > nu_max:
         nu = nu_max
         K = 2.0 * G * (1.0 + nu) / (3.0 * (1.0 - 2.0 * nu))
 
     def lerp(key):
-        return (1.0 - f) * thawed[key] + f * frozen[key]
+        return (1.0 - phi_ice) * thawed[key] + phi_ice * frozen[key]
 
     def lerp_p(key):
-        return (1.0 - fp) * thawed[key] + fp * frozen[key]
+        return (1.0 - S) * thawed[key] + S * frozen[key]
 
     return BlendParams(lame=K - 2.0 * G / 3.0, mu=G,
                        A=lerp('A'), C=lerp('C'), N=lerp('N'),
@@ -558,7 +560,7 @@ def permafrost_map(f, frozen, thawed, shared, nu_max=0.45, fp=None):
 
 def ice_volume_fraction(S, kappa, frozen, thawed, shared, n_ref,
                         n0=None, nu_max=0.45):
-    """phi = S n / n_ref with n = n0 (1 - |evp|/W) the current porosity,
+    """phi_ice = S n / n_ref with n = n0 (1 - |evp|/W) the current porosity,
     mirroring the Permafrost kernel. Compaction enters as the FRACTION of
     the crushable volume consumed, not as the raw strain: the two agree
     only when W = n0, which the ACE porosity override enforces but which
@@ -567,7 +569,7 @@ def ice_volume_fraction(S, kappa, frozen, thawed, shared, n_ref,
     converged kappa, so the parameters stay explicit in the plastic
     state, and the crush curve is evaluated on the pure-S map, which is
     what breaks the circularity of a W that is itself interpolated. n0
-    defaults to n_ref (no porosity profile), which makes phi = S times
+    defaults to n_ref (no porosity profile), which makes phi_ice = S times
     the fraction of pore space still open."""
     if n0 is None:
         n0 = n_ref
@@ -585,7 +587,7 @@ def drive_permafrost(eps_of_t, f_of_t, nsteps, frozen, thawed, shared,
     through the current stiffness before each step (the elastic strain,
     not the stress, is the state); the cap parameter starts at the FROZEN
     kappa0. Cohesion/bonding and elasticity follow the ice volume
-    fraction phi = S n / n_ref, evaluated at the kappa converged at the
+    fraction phi_ice = S n / n_ref, evaluated at the kappa converged at the
     start of the step; pore collapse follows S. n_ref defaults to the
     frozen W, n0 to n_ref. History entries are
     (t, sigma, kappa, evp, alpha, eqps)."""
@@ -606,12 +608,13 @@ def drive_permafrost(eps_of_t, f_of_t, nsteps, frozen, thawed, shared,
         f = f_of_t(t)
         # Both fractions use the kappa converged at the start of the
         # step, exactly as the kernel reads capParameter_old.
-        phi_prev = ice_volume_fraction(f_prev, kappa, frozen, thawed,
-                                       shared, n_ref, n0, nu_max)
-        phi = ice_volume_fraction(f, kappa, frozen, thawed, shared,
-                                  n_ref, n0, nu_max)
-        P0 = permafrost_map(phi_prev, frozen, thawed, shared, nu_max, fp=f_prev)
-        P1 = permafrost_map(phi, frozen, thawed, shared, nu_max, fp=f)
+        phi_ice_prev = ice_volume_fraction(f_prev, kappa, frozen, thawed,
+                                           shared, n_ref, n0, nu_max)
+        phi_ice = ice_volume_fraction(f, kappa, frozen, thawed, shared,
+                                      n_ref, n0, nu_max)
+        P0 = permafrost_map(phi_ice_prev, frozen, thawed, shared, nu_max,
+                            S=f_prev)
+        P1 = permafrost_map(phi_ice, frozen, thawed, shared, nu_max, S=f)
         if soften is not None:
             # Coherence multiplies on top of the ice-fraction map, with the
             # previous step's value for the whole step.

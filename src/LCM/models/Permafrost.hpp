@@ -204,8 +204,8 @@ struct PermafrostKernel : public ParallelKernel<EvalT, Traits>
   RealType              bulk_porosity_{0.0};  // constant fallback; 0 = no W override
 
   // Porosity at which the Frozen/Thawed end members were calibrated. It
-  // normalizes the ice volume fraction phi = S n / n_ref that drives the
-  // cohesion/bonding and elasticity interpolation, so that phi = S
+  // normalizes the ice volume fraction phi_ice = S n / n_ref that drives the
+  // cohesion/bonding and elasticity interpolation, so that phi_ice = S
   // recovers the pre-2026-08 saturation map exactly when the local
   // porosity equals the calibration porosity and nothing has crushed.
   // Required input ("Reference Porosity"): there is no defensible default,

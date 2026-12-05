@@ -22,7 +22,7 @@ LCM:
       Output Eqps Indicator: true
       Output Displacement Indicator: true
       # Porosity at which the end members below were calibrated: the
-      # normalizer of the ice volume fraction phi = S n / n_ref that
+      # normalizer of the ice volume fraction phi_ice = S n / n_ref that
       # drives the cohesion/bonding and elasticity interpolation. Set to
       # the frozen crushable volume W, so that an uncrushed frozen point
       # sits exactly at the frozen end member.

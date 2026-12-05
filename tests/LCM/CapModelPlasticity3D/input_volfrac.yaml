@@ -1,7 +1,7 @@
 #
 # Permafrost ice-volume-fraction verification: the hydrostatic path
 # with the porosity(z) profile driving BOTH the crushable volume W and
-# the ice volume fraction phi = S n / n_ref, at constant saturation and
+# the ice volume fraction phi_ice = S n / n_ref, at constant saturation and
 # with distinct end members; the two Gauss-point z-groups are
 # independent material points verified against two reference runs
 # (cap_verify.py volfrac_profile).

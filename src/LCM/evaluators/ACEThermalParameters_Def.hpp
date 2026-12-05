@@ -346,7 +346,7 @@ ACEThermalParameters<EvalT, Traits>::evaluateFields(typename Traits::EvalData wo
         ScalarT const Tcurr_min_allowed = Tmelt - 1/B*std::log(std::numeric_limits<double>::max()) + Tshift + 1.0e-3;           
         // ALBANY_ABORT("\nError!  A temperature value that will lead to numerical overflow has been detected in ACE::ThermalParameters.  Aborting.\n"); 
         ScalarT const Tdiff_new = Tcurr_min_allowed - (Tmelt + Tshift);
-        ScalarT const bt_new = -B * Tdiff;
+        ScalarT const bt_new = -B * Tdiff_new;
         ScalarT const qebt_new = Q * std::exp(bt_new);
         
         dfdT = -((B * (G - A)) * std::pow(C + qebt_new, -1.0 / v - 1.0) * (qebt_new )) / v;

@@ -64,7 +64,9 @@ AdaptiveSolutionManager::AdaptiveSolutionManager(
     if (appParams->sublist("Problem").get<std::string>("Solution Method", "Steady") == "Continuation") {
       initialValue = appParams->sublist("Piro").sublist("LOCA").sublist("Stepper").get<double>("Initial Value", 0.0);
     } else if (appParams->sublist("Problem").get<std::string>("Solution Method", "Steady") == "Transient") {
-      initialValue = appParams->sublist("Piro").sublist("Trapezoid Rule").get<double>("Initial Time", 0.0);
+      auto&             piro       = appParams->sublist("Piro");
+      std::string const newmarkKey = piro.isSublist("Newmark") ? "Newmark" : "Trapezoid Rule";
+      initialValue                 = piro.sublist(newmarkKey).get<double>("Initial Time", 0.0);
     }
     paramLib_->setRealValue<PHAL::AlbanyTraits::Residual>("Time", initialValue);
   }

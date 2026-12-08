@@ -134,3 +134,26 @@ add_test(
 set_tests_properties(ACE_${testName}_Melt_Serial
                      PROPERTIES LABELS "LCM;Tpetra;Forward"
                                 RESOURCE_LOCK ACE_${testName}_workdir)
+
+# --- Test 4: Newmark solver at the trapezoid-rule parameters ---------------
+#
+# The denudation case with "Second Order: Newmark" and a Piro "Newmark"
+# sublist with Beta = 1/4 and Gamma = 1/2. Piro::NewmarkSolver then performs
+# the floating-point operations of the Trapezoid Rule solver, so the output
+# must match denudation_gold.e. Guards the ACE plumbing of the Newmark solver
+# (GitHub #128), whose Beta and Gamma add algorithmic damping when
+# Gamma > 1/2.
+configure_file(${CMAKE_CURRENT_SOURCE_DIR}/coupled_newmark.yaml
+               ${CMAKE_CURRENT_BINARY_DIR}/coupled_newmark.yaml COPYONLY)
+configure_file(${CMAKE_CURRENT_SOURCE_DIR}/mechanical_newmark.yaml
+               ${CMAKE_CURRENT_BINARY_DIR}/mechanical_newmark.yaml COPYONLY)
+add_test(
+  NAME ACE_${testName}_Newmark_Serial
+  COMMAND
+  ${CMAKE_COMMAND} "-DTEST_PROG=${SerialAlbany.exe}" -DTEST_NAME=denudation
+    -DTEST_ARGS=coupled_newmark.yaml -DMPIMNP=1 -DSEACAS_EXODIFF=${SEACAS_EXODIFF}
+    -DREF_FILENAME=${REF_FILE} -DOUTPUT_FILENAME=newmark.e -P
+    ${runtest_serial.cmake})
+set_tests_properties(ACE_${testName}_Newmark_Serial
+                     PROPERTIES LABELS "LCM;Tpetra;Forward"
+                                RESOURCE_LOCK ACE_${testName}_workdir)

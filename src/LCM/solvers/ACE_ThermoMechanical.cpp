@@ -29,7 +29,7 @@
 #include "Piro_LOCASolver.hpp"
 #include "Piro_ObserverToLOCASaveDataStrategyAdapter.hpp"
 #include "Piro_TempusSolver.hpp"
-#include "Piro_TrapezoidRuleSolver.hpp"
+#include "Piro_NewmarkSolver.hpp"
 
 namespace {
 
@@ -251,6 +251,7 @@ ACEThermoMechanical::ACEThermoMechanical(Teuchos::RCP<Teuchos::ParameterList> co
     } else if (problem_type == MECHANICAL) {
       auto const is_tempus         = piro_params.isSublist("Tempus");
       auto const is_trapezoid_rule = piro_params.isSublist("Trapezoid Rule");
+      auto const is_newmark        = piro_params.isSublist("Newmark");
       if (is_tempus == true) {
         mechanical_solver_                    = MechanicalSolver::Tempus;
         Teuchos::ParameterList& tempus_params = piro_params.sublist("Tempus");
@@ -270,14 +271,20 @@ ACEThermoMechanical::ACEThermoMechanical(Teuchos::RCP<Teuchos::ParameterList> co
             "Constant' in 'Time Step Control Strategy' sublist.\n"};
         ALBANY_ASSERT(integrator_step_type == "Constant", msg);
       } else {
-        mechanical_solver_ = MechanicalSolver::TrapezoidRule;
-        ALBANY_ASSERT(is_trapezoid_rule == true, "ACE Thermomechanical Coupling requires Tempus or Trapezoid Rule for mechanical solve.");
-        // The coupling loop controls time stepping, so the TrapezoidRule
+        mechanical_solver_ = MechanicalSolver::Newmark;
+        ALBANY_ASSERT(
+            is_trapezoid_rule != is_newmark,
+            "ACE Thermomechanical Coupling requires Tempus, Trapezoid Rule or Newmark for mechanical solve, "
+            "with exactly one of the Trapezoid Rule and Newmark sublists in Piro.");
+        // Trapezoid Rule and Newmark are both Piro::NewmarkSolver; the
+        // trapezoid rule is Newmark with beta = 1/4 and gamma = 1/2, and the
+        // Newmark sublist sets Beta and Gamma (GitHub #128).
+        // The coupling loop controls time stepping, so the
         // solver should only do 1 internal sub-step per evalModel call.
         // Set Initial/Final Time to span one coupling time step so that
         // delta_t = (Final - Initial) / Num_Steps matches correctly.
         // This matches the I/O solver's behavior.
-        Teuchos::ParameterList& tr_params = piro_params.sublist("Trapezoid Rule", true);
+        Teuchos::ParameterList& tr_params = piro_params.sublist(is_newmark ? "Newmark" : "Trapezoid Rule", true);
         tr_params.set<int>("Num Time Steps", 1);
         tr_params.set<double>("Initial Time", 0.0);
         tr_params.set<double>("Final Time", initial_time_step_);
@@ -1523,8 +1530,8 @@ ACEThermoMechanical::reseedMechIC(int subdomain) const
   // The acceleration IC is read by the solver directly from the transient
   // decorator's live x_dotdot buffer (not from nominal values), so overwrite it
   // too -- this is what clears a diverged re-solve's poisoned acceleration.
-  if (mechanical_solver_ == MechanicalSolver::TrapezoidRule) {
-    auto& piro_tr = dynamic_cast<Piro::TrapezoidRuleSolver<ST>&>(*solvers_[subdomain]);
+  if (mechanical_solver_ == MechanicalSolver::Newmark) {
+    auto& piro_tr = dynamic_cast<Piro::NewmarkSolver<ST>&>(*solvers_[subdomain]);
     auto  a_buf   = Teuchos::rcp_const_cast<Thyra_Vector>(piro_tr.getDecorator()->get_x_dotdot());
     if (Teuchos::nonnull(a_buf)) Thyra::copy(*this_xdotdot_[subdomain], a_buf.ptr());
   }
@@ -1766,8 +1773,8 @@ ACEThermoMechanical::AdvanceMechanicalDynamics(
     // external monitoring tooling sees the same string from both paths.
     *fos_ << "Initial Velocity = " << Thyra::norm_2(*this_xdot_[subdomain]) << '\n';
 
-  } else if (mechanical_solver_ == MechanicalSolver::TrapezoidRule) {
-    auto&             piro_tr_solver = dynamic_cast<Piro::TrapezoidRuleSolver<ST>&>(solver);
+  } else if (mechanical_solver_ == MechanicalSolver::Newmark) {
+    auto&             piro_tr_solver = dynamic_cast<Piro::NewmarkSolver<ST>&>(solver);
     auto& me = dynamic_cast<Albany::ModelEvaluator&>(*model_evaluators_[subdomain]);
 
     // Retarget the integration window to this coupling step's global time span.
@@ -1894,7 +1901,7 @@ ACEThermoMechanical::AdvanceMechanicalDynamics(
     // steps, effectively removing them from the structural response
     // without modifying STK parts or invalidating the bucket structure.
   } else {
-    ALBANY_ABORT("Unknown time integrator for mechanics. Only Tempus and Piro Trapezoid Rule supported.");
+    ALBANY_ABORT("Unknown time integrator for mechanics. Only Tempus and Piro Trapezoid Rule or Newmark supported.");
   }
 
   failed_ = false;

@@ -327,10 +327,10 @@ class ACEThermoMechanical : public Thyra::ResponseOnlyModelEvaluatorBase<ST>
   {
     Tempus,
     LOCA,
-    TrapezoidRule
+    Newmark  // Piro::NewmarkSolver: "Trapezoid Rule" or "Newmark"
   };
 
-  mutable MechanicalSolver mechanical_solver_{MechanicalSolver::TrapezoidRule};
+  mutable MechanicalSolver mechanical_solver_{MechanicalSolver::Newmark};
 
   // std::vector mapping subdomain number to PROB_TYPE;
   mutable std::vector<PROB_TYPE> prob_types_;

@@ -14,6 +14,7 @@
 #include "Piro_NOXSolver.hpp"
 #include "Piro_ProviderBase.hpp"
 #include "Piro_SolverFactory.hpp"
+#include "Piro_NewmarkSolver.hpp"
 #include "Piro_TrapezoidRuleSolver.hpp"
 #include "Piro_StratimikosUtils.hpp"
 #include "Schwarz_Alternating.hpp"
@@ -183,6 +184,9 @@ SolverFactory::createAndGetAlbanyApp(
     std::string const solverType = piroParams->get("Solver Type", "NOX");
     if (solverType == "Trapezoid Rule") {
       return Teuchos::rcp(new Piro::TrapezoidRuleSolver<ST>(piroParams, modelWithSolve, solMgr, observer_));
+    }
+    if (solverType == "Newmark") {
+      return Teuchos::rcp(new Piro::NewmarkSolver<ST>(piroParams, modelWithSolve, solMgr, observer_));
     }
     // For NOX and other solver types, adaptation is handled externally
     // (e.g., by the ACE solver calling queryAdaptationCriteria directly).

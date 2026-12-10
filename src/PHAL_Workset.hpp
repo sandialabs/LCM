@@ -176,30 +176,6 @@ struct Workset
   // List of saved MDFields (needed for memoization)
   Teuchos::RCP<const StringSet> savedMDFields;
 
-  // Meta-function class encoding T<EvalT::ScalarT> given EvalT
-  // where T is any lambda expression (typically a placeholder expression)
-  template <typename T>
-  struct ApplyEvalT
-  {
-    template <typename EvalT>
-    struct apply
-    {
-      typedef typename Sacado::mpl::apply<T, typename EvalT::ScalarT>::type type;
-    };
-  };
-
-  // Meta-function class encoding RCP<ValueTypeSerializer<int,T> > for a given
-  // type T.  This is to eliminate an error when using a placeholder expression
-  // for the same thing in CreateLambdaKeyMap below
-  struct ApplyVTS
-  {
-    template <typename T>
-    struct apply
-    {
-      typedef Teuchos::RCP<Teuchos::ValueTypeSerializer<int, T>> type;
-    };
-  };
-
   void
   print(std::ostream& os)
   {

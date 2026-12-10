@@ -58,8 +58,8 @@ Albany::ConstitutiveDriverProblem::buildEvaluators(
 {
   // Call constructeEvaluators<EvalT>(*rfm[0], *meshSpecs[0], stateMgr);
   // for each EvalT in PHAL::AlbanyTraits::BEvalTypes
-  ConstructEvaluatorsOp<ConstitutiveDriverProblem>      op(*this, fm0, meshSpecs, stateMgr, fmchoice, responseList);
-  Sacado::mpl::for_each<PHAL::AlbanyTraits::BEvalTypes> fe(op);
+  ConstructEvaluatorsOp<ConstitutiveDriverProblem> op(*this, fm0, meshSpecs, stateMgr, fmchoice, responseList);
+  PHX::mpl::for_each_type<PHAL::AlbanyTraits::BEvalTypes>(op);
   return *op.tags;
 }
 Teuchos::RCP<Teuchos::ParameterList const>

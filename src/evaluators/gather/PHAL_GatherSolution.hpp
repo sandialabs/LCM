@@ -174,7 +174,7 @@ class GatherSolution<PHAL::AlbanyTraits::Residual, Traits> : public GatherSoluti
   using Base::xdot_constView;
   using Base::xdotdot_constView;
 
-  typedef typename PHX::Device::execution_space                                     ExecutionSpace;
+  typedef typename PHX::ExecutionSpace                                     ExecutionSpace;
   typedef Kokkos::RangePolicy<ExecutionSpace, PHAL_GatherSolRank2_Tag>              PHAL_GatherSolRank2_Policy;
   typedef Kokkos::RangePolicy<ExecutionSpace, PHAL_GatherSolRank2_Transient_Tag>    PHAL_GatherSolRank2_Transient_Policy;
   typedef Kokkos::RangePolicy<ExecutionSpace, PHAL_GatherSolRank2_Acceleration_Tag> PHAL_GatherSolRank2_Acceleration_Policy;
@@ -279,7 +279,7 @@ class GatherSolution<PHAL::AlbanyTraits::Jacobian, Traits> : public GatherSoluti
   using Base::xdot_constView;
   using Base::xdotdot_constView;
 
-  typedef typename PHX::Device::execution_space                                     ExecutionSpace;
+  typedef typename PHX::ExecutionSpace                                     ExecutionSpace;
   typedef Kokkos::RangePolicy<ExecutionSpace, PHAL_GatherJacRank2_Tag>              PHAL_GatherJacRank2_Policy;
   typedef Kokkos::RangePolicy<ExecutionSpace, PHAL_GatherJacRank2_Transient_Tag>    PHAL_GatherJacRank2_Transient_Policy;
   typedef Kokkos::RangePolicy<ExecutionSpace, PHAL_GatherJacRank2_Acceleration_Tag> PHAL_GatherJacRank2_Acceleration_Policy;

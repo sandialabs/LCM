@@ -112,7 +112,7 @@ class MortarContactResidual<PHAL::AlbanyTraits::Residual, Traits> : public Morta
   using Base::val_kokkos;
   using Base::d_val_kokkos;
 
-  typedef typename PHX::Device::execution_space                               ExecutionSpace;
+  typedef typename PHX::ExecutionSpace                               ExecutionSpace;
   typedef Kokkos::RangePolicy<ExecutionSpace, PHAL_MortarContactResRank0_Tag> PHAL_MortarContactResRank0_Policy;
   typedef Kokkos::RangePolicy<ExecutionSpace, PHAL_MortarContactResRank1_Tag> PHAL_MortarContactResRank1_Policy;
   typedef Kokkos::RangePolicy<ExecutionSpace, PHAL_MortarContactResRank2_Tag> PHAL_MortarContactResRank2_Policy;
@@ -204,7 +204,7 @@ class MortarContactResidual<PHAL::AlbanyTraits::Jacobian, Traits> : public Morta
   using Base::val_kokkos;
   using Base::d_val_kokkos;
 
-  typedef typename PHX::Device::execution_space                                       ExecutionSpace;
+  typedef typename PHX::ExecutionSpace                                       ExecutionSpace;
   typedef Kokkos::RangePolicy<ExecutionSpace, PHAL_MortarContactResRank0_Tag>         PHAL_MortarContactResRank0_Policy;
   typedef Kokkos::RangePolicy<ExecutionSpace, PHAL_MortarContactJacRank0_Adjoint_Tag> PHAL_MortarContactJacRank0_Adjoint_Policy;
   typedef Kokkos::RangePolicy<ExecutionSpace, PHAL_MortarContactJacRank0_Tag>         PHAL_MortarContactJacRank0_Policy;

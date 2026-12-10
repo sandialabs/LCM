@@ -147,7 +147,7 @@ class ScatterResidual<PHAL::AlbanyTraits::Residual, Traits> : public ScatterResi
   using Base::val_kokkos;
   using Base::d_val_kokkos;
 
-  typedef typename PHX::Device::execution_space                         ExecutionSpace;
+  typedef typename PHX::ExecutionSpace                         ExecutionSpace;
   typedef Kokkos::RangePolicy<ExecutionSpace, PHAL_ScatterResRank0_Tag> PHAL_ScatterResRank0_Policy;
   typedef Kokkos::RangePolicy<ExecutionSpace, PHAL_ScatterResRank1_Tag> PHAL_ScatterResRank1_Policy;
   typedef Kokkos::RangePolicy<ExecutionSpace, PHAL_ScatterResRank2_Tag> PHAL_ScatterResRank2_Policy;
@@ -239,7 +239,7 @@ class ScatterResidual<PHAL::AlbanyTraits::Jacobian, Traits> : public ScatterResi
   using Base::val_kokkos;
   using Base::d_val_kokkos;
 
-  typedef typename PHX::Device::execution_space                                 ExecutionSpace;
+  typedef typename PHX::ExecutionSpace                                 ExecutionSpace;
   typedef Kokkos::RangePolicy<ExecutionSpace, PHAL_ScatterResRank0_Tag>         PHAL_ScatterResRank0_Policy;
   typedef Kokkos::RangePolicy<ExecutionSpace, PHAL_ScatterJacRank0_Adjoint_Tag> PHAL_ScatterJacRank0_Adjoint_Policy;
   typedef Kokkos::RangePolicy<ExecutionSpace, PHAL_ScatterJacRank0_Tag>         PHAL_ScatterJacRank0_Policy;

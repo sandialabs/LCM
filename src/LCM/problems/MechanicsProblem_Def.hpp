@@ -89,8 +89,8 @@ MechanicsProblem::buildEvaluators(
 {
   // Calls constructEvaluators<EvalT>(...) for each EvalT in
   // PHAL::AlbanyTraits::BEvalTypes.
-  ConstructEvaluatorsOp<MechanicsProblem>              op(*this, fm0, meshSpecs, stateMgr, fmchoice, responseList);
-  Sacado::mpl::for_each<PHAL::AlbanyTraits::BEvalTypes> fe(op);
+  ConstructEvaluatorsOp<MechanicsProblem> op(*this, fm0, meshSpecs, stateMgr, fmchoice, responseList);
+  PHX::mpl::for_each_type<PHAL::AlbanyTraits::BEvalTypes>(op);
   return *op.tags;
 }
 

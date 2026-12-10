@@ -5,9 +5,6 @@
 #ifndef PHAL_ALBANYTRAITS_HPP
 #define PHAL_ALBANYTRAITS_HPP
 
-#include "Sacado_mpl_find.hpp"
-#include "Sacado_mpl_vector.hpp"
-
 // traits Base Class
 #include "Phalanx_Traits.hpp"
 
@@ -17,12 +14,13 @@
 #include "PHAL_Setup.hpp"
 #include "Phalanx_KokkosDeviceTypes.hpp"
 #include "Phalanx_Print.hpp"
+#include "Phalanx_TypeList.hpp"
 #include "Phalanx_config.hpp"
 
 //! PHalanx-ALbany Code base: templated evaluators for Sacado AD
 namespace PHAL {
 
-typedef PHX::Device::execution_space::size_type size_type;
+typedef PHX::ExecutionSpace::size_type size_type;
 
 // Forward declaration since Workset needs AlbanyTraits
 struct Workset;
@@ -85,8 +83,8 @@ struct AlbanyTraits : public PHX::TraitsBase
   };
 #endif
 
-  using EvalTypes  = Sacado::mpl::vector<Residual, Jacobian>;
-  using BEvalTypes = Sacado::mpl::vector<Residual, Jacobian>;
+  using EvalTypes  = PHX::mpl::type_list<Residual, Jacobian>;
+  using BEvalTypes = PHX::mpl::type_list<Residual, Jacobian>;
 
   // ******************************************************************
   // *** Allocator Type
@@ -130,13 +128,13 @@ print<PHAL::AlbanyTraits::Jacobian>()
   template <>                                             \
   struct eval_scalar_types<PHAL::AlbanyTraits::EvalType>  \
   {                                                       \
-    typedef Sacado::mpl::vector<Type1, Type2> type;       \
+    typedef PHX::mpl::type_list<Type1, Type2> type;       \
   };
 
 template <>
 struct eval_scalar_types<PHAL::AlbanyTraits::Residual>
 {
-  typedef Sacado::mpl::vector<RealType> type;
+  typedef PHX::mpl::type_list<RealType> type;
 };
 DECLARE_EVAL_SCALAR_TYPES(Jacobian, FadType, RealType)
 

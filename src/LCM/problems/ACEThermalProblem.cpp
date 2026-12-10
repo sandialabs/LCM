@@ -104,8 +104,8 @@ Albany::ACEThermalProblem::buildEvaluators(
 {
   // Call constructEvaluators<EvalT>(*rfm[0], *mesh_specs[0], state_mgr);
   // for each EvalT in PHAL::AlbanyTraits::BEvalTypes
-  ConstructEvaluatorsOp<ACEThermalProblem>              op(*this, fm0, mesh_specs, state_mgr, fmchoice, response_list);
-  Sacado::mpl::for_each<PHAL::AlbanyTraits::BEvalTypes> fe(op);
+  ConstructEvaluatorsOp<ACEThermalProblem> op(*this, fm0, mesh_specs, state_mgr, fmchoice, response_list);
+  PHX::mpl::for_each_type<PHAL::AlbanyTraits::BEvalTypes>(op);
   return *op.tags;
 }
 

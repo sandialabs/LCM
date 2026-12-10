@@ -12,6 +12,7 @@
 #include "PHAL_GatherSolution.hpp"
 #include "PHAL_LoadStateField.hpp"
 #include "PHAL_Neumann.hpp"
+#include "Phalanx_TypeList.hpp"
 #include "Sacado_mpl_placeholders.hpp"
 
 // \cond  Have doxygern ignore this namespace
@@ -22,7 +23,7 @@ namespace PHAL {
 /*! \brief Struct to define Evaluator objects for the EvaluatorFactory.
 
     Preconditions:
-    - You must provide a Sacado::mpl::vector named EvaluatorTypes that contain
+    - You must provide a PHX::mpl::type_list named EvaluatorTypes that contain
     all Evaluator objects that you wish the factory to build.  Do not confuse
     evaluator types (concrete instances of evaluator objects) with evaluation
     types (types of evaluations to perform, i.e., Residual, Jacobian).
@@ -45,7 +46,7 @@ struct NeumannFactoryTraits
   static int const id_timedep_bc                 = 6;
   static int const id_acetimedep_bc              = 7;
 
-  typedef Sacado::mpl::vector<
+  typedef PHX::mpl::type_list<
       PHAL::Neumann<_, Traits>,                     //  0
       PHAL::NeumannAggregator<_, Traits>,           //  1
       PHAL::GatherCoordinateVector<_, Traits>,      //  2

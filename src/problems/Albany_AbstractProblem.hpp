@@ -264,9 +264,10 @@ struct ConstructEvaluatorsOp
   {
     tags = Teuchos::rcp(new Teuchos::Array<Teuchos::RCP<const PHX::FieldTag>>);
   }
+  // Called by PHX::mpl::for_each_type for each evaluation type T
   template <typename T>
   void
-  operator()(T /* x */) const
+  operator()() const
   {
     tags->push_back(prob.template constructEvaluators<T>(fm, meshSpecs, stateMgr, fmchoice, responseList));
   }

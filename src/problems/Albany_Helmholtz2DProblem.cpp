@@ -42,8 +42,8 @@ Albany::Helmholtz2DProblem::buildEvaluators(
 {
   // Call constructeEvaluators<EvalT>(*rfm[0], *meshSpecs[0], stateMgr);
   // for each EvalT in PHAL::AlbanyTraits::BEvalTypes
-  ConstructEvaluatorsOp<Helmholtz2DProblem>             op(*this, fm0, meshSpecs, stateMgr, fmchoice, responseList);
-  Sacado::mpl::for_each<PHAL::AlbanyTraits::BEvalTypes> fe(op);
+  ConstructEvaluatorsOp<Helmholtz2DProblem> op(*this, fm0, meshSpecs, stateMgr, fmchoice, responseList);
+  PHX::mpl::for_each_type<PHAL::AlbanyTraits::BEvalTypes>(op);
   return *op.tags;
 }
 

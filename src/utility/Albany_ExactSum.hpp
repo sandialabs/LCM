@@ -23,9 +23,12 @@
 // the chunk sums of an entry into one double, in a fixed order. The result is
 // the same, bit for bit, for any partition, element order or thread count.
 //
-// Range: contributions must satisfy |x| < 2^(L + B*K) = 2^78 (about 3e23).
-// Parts below 2^L = 2^-132 (about 2e-40) are dropped. Both limits are far
-// outside the values met in practice; a larger contribution aborts.
+// Range: contributions must satisfy |x| < 2^(L + B*K) = 2^108 (about 3e32).
+// Parts below 2^L = 2^-102 (about 2e-31) are dropped. A larger contribution,
+// which only a diverging Newton iteration produces, is turned into an
+// infinity of the same sign: the entry is then not finite on any partition,
+// the solver fails the step, and the time step is cut, the same way on any
+// number of ranks.
 
 #include <cmath>
 #include <cstdint>
@@ -40,7 +43,7 @@ namespace ExactSum {
 
 constexpr int K = 7;     // number of chunks
 constexpr int B = 30;    // bits per chunk
-constexpr int L = -132;  // exponent of the lowest chunk
+constexpr int L = -102;  // exponent of the lowest chunk
 
 // Largest number of contributions that can be added into one entry without
 // losing exactness: a chunk sum must stay below 2^53.
@@ -53,11 +56,11 @@ split(double const x, double c[K])
 {
   double const limit = std::ldexp(1.0, L + B * K);
   if (!(std::fabs(x) < limit)) {
-    if (std::isfinite(x)) {
-      Kokkos::abort("Albany::ExactSum::split: contribution too large for reproducible assembly (|x| >= 2^78).");
-    }
-    // NaN or infinity: carry it so that the combined value is not finite.
-    for (int k = 0; k < K; ++k) c[k] = x;
+    // NaN, infinity, or out of range: carry a non-finite value so that the
+    // combined value is not finite. Sums of infinities and NaNs do not depend
+    // on the order of the additions.
+    double const v = std::isnan(x) ? x : (x > 0.0 ? Kokkos::Experimental::infinity_v<double> : -Kokkos::Experimental::infinity_v<double>);
+    for (int k = 0; k < K; ++k) c[k] = v;
     return;
   }
   double r = x;
@@ -130,6 +133,11 @@ sumAll(Teuchos::Comm<int> const& comm, Teuchos::ArrayView<double const> const va
     }
     double c[K];
     split(x, c);
+    if (!std::isfinite(c[0])) {  // out of range
+      finite = false;
+      naninf += c[0];
+      continue;
+    }
     for (int k = 0; k < K; ++k) acc[k] += static_cast<std::int64_t>(c[k]);
   }
   std::int64_t const base = std::int64_t(1) << B;

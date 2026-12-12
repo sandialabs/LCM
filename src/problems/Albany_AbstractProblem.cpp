@@ -116,6 +116,10 @@ Albany::AbstractProblem::getGenericProblemParams(std::string listname) const
       "Flag to create signal that this problem will creat its own "
       "preconditioner");
   validPL->set<std::string>("Physics-Based Preconditioner", "None", "Type of preconditioner that problem will create");
+  validPL->set<bool>(
+      "Reproducible Assembly",
+      false,
+      "Assemble the residual and Jacobian with order-independent sums, so that they are bit-for-bit the same on any number of ranks");
   Teuchos::RCP<Albany::Application> dummy_app;
   validPL->set<Teuchos::RCP<Albany::Application>>("Application", dummy_app, "Application to couple to");
 

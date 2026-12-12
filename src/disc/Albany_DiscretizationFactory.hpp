@@ -122,6 +122,9 @@ class DiscretizationFactory
   //! Parameter list specifying solver parameters
   Teuchos::RCP<Teuchos::ParameterList> piroParams;
 
+  //! Problem parameter "Reproducible Assembly"
+  bool reproducibleAssembly{false};
+
   //! Parameter list specifying parameters for Catalyst
   Teuchos::RCP<Teuchos::ParameterList> catalystParams;
 

@@ -1,8 +1,11 @@
 #include "Albany_ThyraCrsMatrixFactory.hpp"
 
+#include <algorithm>
+
 #include "Albany_Macros.hpp"
 #include "Albany_TpetraTypes.hpp"
 #include "Albany_Utils.hpp"
+#include "Teuchos_CommHelpers.hpp"
 
 namespace Albany {
 
@@ -123,6 +126,42 @@ ThyraCrsMatrixFactory::getTpetraGraph() const
 {
   ALBANY_PANIC(!m_filled, "Error! Cannot get graph if not filled.\n");
   return m_graph->t_graph;
+}
+
+void
+ThyraCrsMatrixFactory::sortColumnsByGlobalId()
+{
+  ALBANY_PANIC(!m_filled, "Error! Cannot reorder the columns of a graph that is not filled.\n");
+  auto& graph   = m_graph->t_graph;
+  auto  col_map = graph->getColMap();
+  auto  gids    = col_map->getLocalElementList();
+
+  Teuchos::Array<Tpetra_GO> sorted(gids.begin(), gids.end());
+  std::sort(sorted.begin(), sorted.end());
+  // Skip the rebuild only if the columns are already sorted on every rank:
+  // building the new Map and graph are collective operations.
+  int const local_sorted  = std::equal(sorted.begin(), sorted.end(), gids.begin()) ? 1 : 0;
+  int       global_sorted = 0;
+  Teuchos::reduceAll<int, int>(*col_map->getComm(), Teuchos::REDUCE_MIN, 1, &local_sorted, &global_sorted);
+  if (global_sorted == 1) return;
+
+  // Build a new graph on the sorted column Map and copy the rows into it.
+  // (Reindexing the filled graph in place with reindexColumns does not update
+  // the packed indices that matrices built on the graph use.)
+  auto const invalid     = Teuchos::OrdinalTraits<Tpetra::global_size_t>::invalid();
+  auto       new_col_map = Teuchos::rcp(new Tpetra_Map(invalid, sorted(), col_map->getIndexBase(), col_map->getComm()));
+  auto       row_map     = graph->getRowMap();
+  auto       new_graph   = Teuchos::rcp(new Tpetra_CrsGraph(row_map, new_col_map, graph->getLocalMaxNumRowEntries()));
+  Teuchos::Array<Tpetra_GO> row_gids;
+  for (Tpetra_LO lrow = 0; lrow < static_cast<Tpetra_LO>(row_map->getLocalNumElements()); ++lrow) {
+    typename Tpetra_CrsGraph::local_inds_host_view_type lcols;
+    graph->getLocalRowView(lrow, lcols);
+    row_gids.resize(lcols.extent(0));
+    for (std::size_t j = 0; j < lcols.extent(0); ++j) row_gids[j] = col_map->getGlobalElement(lcols(j));
+    new_graph->insertGlobalIndices(row_map->getGlobalElement(lrow), row_gids());
+  }
+  new_graph->fillComplete(graph->getDomainMap(), graph->getRangeMap());
+  graph = new_graph;
 }
 
 }  // namespace Albany

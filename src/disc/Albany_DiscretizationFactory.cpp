@@ -33,6 +33,7 @@ Albany::DiscretizationFactory::DiscretizationFactory(const Teuchos::RCP<Teuchos:
     if (problemParams->isSublist("Catalyst")) {
       catalystParams = Teuchos::sublist(problemParams, "Catalyst", true);
     }
+    reproducibleAssembly = problemParams->get("Reproducible Assembly", false);
   }
 }
 
@@ -169,6 +170,7 @@ Albany::DiscretizationFactory::createDiscretizationFromInternalMeshStruct(
   }
   auto ms   = Teuchos::rcp_dynamic_cast<Albany::AbstractSTKMeshStruct>(meshStruct);
   auto disc = Teuchos::rcp(new Albany::STKDiscretization(discParams, ms, commT, rigidBodyModes, sideSetEquations));
+  disc->setSortJacobianColumns(reproducibleAssembly);
   if (!deferUpdateMesh) {
     disc->updateMesh();
   }

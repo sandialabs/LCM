@@ -151,6 +151,15 @@ class STKDiscretization : public AbstractDiscretization
     return m_overlap_jac_factory->createOp();
   }
 
+  //! Reproducible assembly: order the columns of the owned Jacobian graph by
+  //! global id (see ThyraCrsMatrixFactory::sortColumnsByGlobalId). Must be set
+  //! before the graphs are built.
+  void
+  setSortJacobianColumns(bool const sort)
+  {
+    sort_jacobian_columns_ = sort;
+  }
+
   void
   setConstrainedDOFs(std::set<GO> const& constrained_dof_gids, std::map<GO, double> const& constrained_dof_values = {}) override;
 
@@ -614,6 +623,9 @@ class STKDiscretization : public AbstractDiscretization
   determine_local_side_id(const stk::mesh::Entity elem, stk::mesh::Entity side);
 
  protected:
+  //! See setSortJacobianColumns.
+  bool sort_jacobian_columns_{false};
+
   void
   getSolutionField(Thyra_Vector& result, bool overlapped) const;
   void

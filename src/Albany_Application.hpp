@@ -906,6 +906,33 @@ class Application : public Sacado::ParameterAccessor<PHAL::AlbanyTraits::Residua
   // Phalanx Field Manager for states
   Teuchos::Array<Teuchos::RCP<PHX::FieldManager<PHAL::AlbanyTraits>>> sfm;
 
+  // Reproducible assembly (Problem parameter "Reproducible Assembly", see
+  // Albany_ExactSum.hpp): chunked copies of the overlapped and owned residual
+  // and Jacobian, created on first use and recreated when their layouts change.
+  bool                                         reproducible_assembly_{false};
+  Teuchos::Array<Teuchos::RCP<Thyra_Vector>>   f_chunks_ov_;
+  Teuchos::Array<Teuchos::RCP<Thyra_Vector>>   f_chunks_;
+  Teuchos::Array<Teuchos::RCP<Thyra_LinearOp>> jac_chunks_ov_;
+  Teuchos::Array<Teuchos::RCP<Thyra_LinearOp>> jac_chunks_;
+
+  // Point the workset at zeroed chunks matching overlapped_f and
+  // overlapped_jac (either may be null).
+  void
+  prepareExactSum(
+      PHAL::Workset&                      workset,
+      Teuchos::RCP<Thyra_Vector> const&   overlapped_f,
+      Teuchos::RCP<Thyra_Vector> const&   f,
+      Teuchos::RCP<Thyra_LinearOp> const& overlapped_jac,
+      Teuchos::RCP<Thyra_LinearOp> const& jac);
+
+  // Add the chunks across ranks and write the combined values into f and jac
+  // (either may be null), replacing what the ordinary assembly put there.
+  void
+  finishExactSum(
+      Teuchos::RCP<const CombineAndScatterManager> const& cas_manager,
+      Teuchos::RCP<Thyra_Vector> const&                   f,
+      Teuchos::RCP<Thyra_LinearOp> const&                 jac);
+
   // Data for Physics-Based Preconditioners
   bool                                 physicsBasedPreconditioner{false};
   Teuchos::RCP<Teuchos::ParameterList> precParams{Teuchos::null};

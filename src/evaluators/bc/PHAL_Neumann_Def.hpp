@@ -2,6 +2,7 @@
 // Sandia, LLC (NTESS). This Software is released under the BSD license detailed
 // in the file license.txt in the top-level Albany directory.
 
+#include "Albany_ExactSum.hpp"
 #include "Albany_Application.hpp"
 #include "Albany_DistributedParameterLibrary.hpp"
 #include "Albany_GlobalLocalIndexer.hpp"
@@ -1071,7 +1072,15 @@ Neumann<PHAL::AlbanyTraits::Residual, Traits>::evaluateFields(typename Traits::E
 {
   auto nodeID = workset.wsElNodeEqID;
   auto f      = workset.f;
-  auto f_view = Albany::getNonconstLocalData(f);
+  // Reproducible assembly: add chunks into workset.f_chunks (see PHAL::Workset::exact_sum).
+  bool const                       exact = workset.exact_sum;
+  Teuchos::ArrayRCP<ST>            f_view;
+  Teuchos::Array<Teuchos::ArrayRCP<ST>> f_chunk_views;
+  if (exact) {
+    for (int k = 0; k < Albany::ExactSum::K; ++k) f_chunk_views.push_back(Albany::getNonconstLocalData(workset.f_chunks[k]));
+  } else {
+    f_view = Albany::getNonconstLocalData(f);
+  }
 
   // Fill in "neumann" array
   this->evaluateNeumannContribution(workset);
@@ -1081,7 +1090,13 @@ Neumann<PHAL::AlbanyTraits::Residual, Traits>::evaluateFields(typename Traits::E
     for (auto node = 0; node < this->numNodes; ++node) {
       for (auto dim = 0; dim < this->numDOFsSet; ++dim) {
         auto const dof = nodeID(cell, node, this->offset[dim]);
-        f_view[dof] += this->neumann(cell, node, dim);
+        if (exact) {
+          double c[Albany::ExactSum::K];
+          Albany::ExactSum::split(this->neumann(cell, node, dim), c);
+          for (int k = 0; k < Albany::ExactSum::K; ++k) f_chunk_views[k][dof] += c[k];
+        } else {
+          f_view[dof] += this->neumann(cell, node, dim);
+        }
       }
     }
   }
@@ -1105,7 +1120,27 @@ Neumann<PHAL::AlbanyTraits::Jacobian, Traits>::evaluateFields(typename Traits::E
   auto       f      = workset.f;
   auto       jac    = workset.Jac;
   auto const fill   = f != Teuchos::null;
-  auto       f_view = fill ? Albany::getNonconstLocalData(f) : Teuchos::null;
+  // Reproducible assembly: add chunks into workset.f_chunks and
+  // workset.Jac_chunks (see PHAL::Workset::exact_sum).
+  bool const                            exact  = workset.exact_sum;
+  auto                                  f_view = (fill && !exact) ? Albany::getNonconstLocalData(f) : Teuchos::null;
+  Teuchos::Array<Teuchos::ArrayRCP<ST>> f_chunk_views;
+  if (fill && exact) {
+    for (int k = 0; k < Albany::ExactSum::K; ++k) f_chunk_views.push_back(Albany::getNonconstLocalData(workset.f_chunks[k]));
+  }
+  auto const add_to_jac = [&](LO const r, Teuchos::ArrayView<const LO> const cols, ST const v) {
+    if (exact) {
+      double c[Albany::ExactSum::K];
+      Albany::ExactSum::split(v, c);
+      for (int k = 0; k < Albany::ExactSum::K; ++k) {
+        Teuchos::Array<ST> ck(1, c[k]);
+        Albany::addToLocalRowValues(workset.Jac_chunks[k], r, cols, ck());
+      }
+    } else {
+      Teuchos::Array<ST> vv(1, v);
+      Albany::addToLocalRowValues(jac, r, cols, vv());
+    }
+  };
 
   // Fill in "neumann" array
   this->evaluateNeumannContribution(workset);
@@ -1119,7 +1154,13 @@ Neumann<PHAL::AlbanyTraits::Jacobian, Traits>::evaluateFields(typename Traits::E
         row[0]         = nodeID(cell, node, this->offset[dim]);
         auto const neq = nodeID.extent(2);
         if (fill == true) {
-          f_view[row[0]] += this->neumann(cell, node, dim).val();
+          if (exact) {
+            double c[Albany::ExactSum::K];
+            Albany::ExactSum::split(this->neumann(cell, node, dim).val(), c);
+            for (int k = 0; k < Albany::ExactSum::K; ++k) f_chunk_views[k][row[0]] += c[k];
+          } else {
+            f_view[row[0]] += this->neumann(cell, node, dim).val();
+          }
         }
 
         // Check derivative array is nonzero
@@ -1135,10 +1176,10 @@ Neumann<PHAL::AlbanyTraits::Jacobian, Traits>::evaluateFields(typename Traits::E
               value[0] = this->neumann(cell, node, dim).fastAccessDx(lcol);
               if (workset.is_adjoint) {
                 // Sum Jacobian transposed
-                Albany::addToLocalRowValues(jac, col[0], row(), value());
+                add_to_jac(col[0], row(), value[0]);
               } else {
                 // Sum Jacobian
-                Albany::addToLocalRowValues(jac, row[0], col(), value());
+                add_to_jac(row[0], col(), value[0]);
               }
             }  // column equations
           }  // column nodes

@@ -32,7 +32,9 @@
 #include "Albany_ResponseFactory.hpp"
 #include "Albany_ScalarResponseFunction.hpp"
 #include "Albany_SchwarzTransfer.hpp"
+#include "Albany_ExactSum.hpp"
 #include "Albany_ThyraUtils.hpp"
+#include "Albany_TpetraThyraUtils.hpp"
 #include "PHAL_Utilities.hpp"
 #include "SolutionSniffer.hpp"
 #include "Teuchos_TimeMonitor.hpp"
@@ -303,6 +305,7 @@ Application::initialSetUp(const RCP<Teuchos::ParameterList>& params)
   determinePiroSolver(params);
 
   physicsBasedPreconditioner = problemParams->get("Use Physics-Based Preconditioner", false);
+  reproducible_assembly_     = problemParams->get("Reproducible Assembly", false);
   if (physicsBasedPreconditioner) {
     precType = problemParams->get("Physics-Based Preconditioner", "Teko");
   }
@@ -1636,6 +1639,19 @@ Application::writePhalanxGraph(Teuchos::RCP<PHX::FieldManager<PHAL::AlbanyTraits
 // The residual needs no companion fix: an orphan node belongs to no
 // active-element workset, so nothing scatters into its residual entry
 // and it is already zero.
+namespace {
+// Local column index of the diagonal entry of local row lrow. It equals lrow
+// only when the column Map lists the owned rows first, in row order, which
+// is not the case with a column Map sorted by global id (see
+// ThyraCrsMatrixFactory::sortColumnsByGlobalId).
+LO
+localDiagonalColumn(Teuchos::RCP<Thyra_LinearOp> const& jac, LO const lrow)
+{
+  auto const t_jac = Albany::getTpetraMatrix(jac);
+  return t_jac->getColMap()->getLocalElement(t_jac->getRowMap()->getGlobalElement(lrow));
+}
+}  // namespace
+
 void
 Application::fixOrphanNodesForElementDeath(Teuchos::RCP<Thyra_LinearOp> jac)
 {
@@ -1662,7 +1678,22 @@ Application::fixOrphanNodesForElementDeath(Teuchos::RCP<Thyra_LinearOp> jac)
       ++rep_count;
     }
   }
-  ST const diag_scale = (rep_count > 0) ? rep_sum / rep_count : 1.0;
+  ST diag_scale = (rep_count > 0) ? rep_sum / rep_count : 1.0;
+  if (reproducible_assembly_) {
+    // The average above is over this rank's rows, so it depends on the
+    // partition, and through the pivoting of a direct solver it can change
+    // the roundoff in other unknowns. Use the average over all rows,
+    // computed with an order-independent sum.
+    std::vector<double> mags;
+    for (LO i = 0; i < num_rows; ++i) {
+      if (diag_data[i] != 0.0) mags.push_back(std::abs(diag_data[i]));
+    }
+    long long const local_count = static_cast<long long>(mags.size());
+    long long       total_count = 0;
+    Teuchos::reduceAll<int, long long>(*comm, Teuchos::REDUCE_SUM, 1, &local_count, &total_count);
+    double const total = Albany::ExactSum::sumAll(*comm, Teuchos::ArrayView<double const>(mags.data(), mags.size()));
+    diag_scale         = (total_count > 0) ? total / static_cast<double>(total_count) : 1.0;
+  }
 
   // Rows to regularize:
   //  (1) genuine zero-diagonal orphans (a node whose only incident cells died
@@ -1703,11 +1734,12 @@ Application::fixOrphanNodesForElementDeath(Teuchos::RCP<Thyra_LinearOp> jac)
   // Re-open for value modification; the caller fill-completes later.
   resumeFill(jac);
   for (size_t r = 0; r < orphan_rows.size(); ++r) {
-    LO const                  row     = orphan_rows[r];
-    Teuchos::Array<LO> const& indices = orphan_cols[r];
+    LO const                  row      = orphan_rows[r];
+    LO const                  diag_col = localDiagonalColumn(jac, row);
+    Teuchos::Array<LO> const& indices  = orphan_cols[r];
     Teuchos::Array<ST>        values(indices.size(), 0.0);
     for (int k = 0; k < indices.size(); ++k) {
-      if (indices[k] == row) values[k] = diag_scale;
+      if (indices[k] == diag_col) values[k] = diag_scale;
     }
     Albany::setLocalRowValues(jac, row, indices(), values());
   }
@@ -2176,6 +2208,9 @@ Application::computeGlobalResidualImpl(
     workset.time_step = dt;
 
     workset.f = overlapped_f;
+    if (reproducible_assembly_) {
+      prepareExactSum(workset, overlapped_f, f, Teuchos::null, Teuchos::null);
+    }
 
     workset.num_worksets = numWorksets;
 
@@ -2197,6 +2232,9 @@ Application::computeGlobalResidualImpl(
   {
     TEUCHOS_FUNC_TIME_MONITOR("Albany Residual Fill: Export");
     cas_manager->combine(overlapped_f, f, CombineMode::ADD);
+    if (reproducible_assembly_) {
+      finishExactSum(cas_manager, f, Teuchos::null);
+    }
   }
 
   // Element death: hold-in-place Dirichlet residual at fully-dead node DOFs
@@ -2417,6 +2455,9 @@ Application::computeGlobalJacobianImpl(
     if (!workset.Jac.is_null()) {
       workset.Jac_kokkos = getNonconstDeviceData(workset.Jac);
     }
+    if (reproducible_assembly_) {
+      prepareExactSum(workset, overlapped_f, f, overlapped_jac, jac);
+    }
     workset.num_worksets = numWorksets;
     for (int ws = 0; ws < numWorksets; ws++) {
       std::string const evalName = PHAL::evalName<EvalT>("FM", wsPhysIndex[ws]);
@@ -2446,6 +2487,9 @@ Application::computeGlobalJacobianImpl(
     }
     // Assemble global Jacobian
     cas_manager->combine(overlapped_jac, jac, CombineMode::ADD);
+    if (reproducible_assembly_) {
+      finishExactSum(cas_manager, f, jac);
+    }
   }
 
   // Element death: hold-in-place Dirichlet on fully-dead node DOFs. The
@@ -2487,9 +2531,10 @@ Application::computeGlobalJacobianImpl(
       Teuchos::Array<LO> indices;
       Teuchos::Array<ST> values;
       Albany::getLocalRowValues(jac, row, indices, values);
+      LO const           diag_col = localDiagonalColumn(jac, row);
       Teuchos::Array<ST> new_values(indices.size(), 0.0);
       for (int k = 0; k < indices.size(); ++k) {
-        if (indices[k] == row) new_values[k] = 1.0;
+        if (indices[k] == diag_col) new_values[k] = 1.0;
       }
       Albany::setLocalRowValues(jac, row, indices(), new_values());
     }
@@ -2515,6 +2560,118 @@ Application::computeGlobalJacobianImpl(
     checkDerivatives(*this, current_time, x, xdot, xdotdot, p, f, jac, derivatives_check_);
   }
 }  // namespace Albany
+
+namespace {
+Tpetra_Map const*
+exactSumMapOf(Teuchos::RCP<Thyra_Vector> const& v)
+{
+  return Albany::getTpetraVector(v)->getMap().get();
+}
+
+Tpetra_CrsGraph const*
+exactSumGraphOf(Teuchos::RCP<Thyra_LinearOp> const& op)
+{
+  return Albany::getTpetraMatrix(op)->getCrsGraph().get();
+}
+}  // namespace
+
+void
+Application::prepareExactSum(
+    PHAL::Workset&                      workset,
+    Teuchos::RCP<Thyra_Vector> const&   overlapped_f,
+    Teuchos::RCP<Thyra_Vector> const&   f,
+    Teuchos::RCP<Thyra_LinearOp> const& overlapped_jac,
+    Teuchos::RCP<Thyra_LinearOp> const& jac)
+{
+  int const K       = Albany::ExactSum::K;
+  workset.exact_sum = true;
+
+  if (Teuchos::nonnull(f)) {
+    if (f_chunks_ov_.size() != K || exactSumMapOf(f_chunks_ov_[0]) != exactSumMapOf(overlapped_f)) {
+      f_chunks_ov_.clear();
+      for (int k = 0; k < K; ++k) f_chunks_ov_.push_back(Thyra::createMember(overlapped_f->space()));
+    }
+    if (f_chunks_.size() != K || exactSumMapOf(f_chunks_[0]) != exactSumMapOf(f)) {
+      f_chunks_.clear();
+      for (int k = 0; k < K; ++k) f_chunks_.push_back(Thyra::createMember(f->space()));
+    }
+    workset.f_chunks = f_chunks_ov_;
+    for (int k = 0; k < K; ++k) {
+      f_chunks_ov_[k]->assign(0.0);
+      workset.f_chunks_kokkos[k] = getNonconstDeviceData(f_chunks_ov_[k]);
+    }
+  }
+
+  if (Teuchos::nonnull(jac)) {
+    if (jac_chunks_ov_.size() != K || exactSumGraphOf(jac_chunks_ov_[0]) != exactSumGraphOf(overlapped_jac)) {
+      jac_chunks_ov_.clear();
+      for (int k = 0; k < K; ++k) jac_chunks_ov_.push_back(disc->createOverlapJacobianOp());
+      ALBANY_ASSERT(
+          exactSumGraphOf(jac_chunks_ov_[0]) == exactSumGraphOf(overlapped_jac),
+          "Reproducible assembly: the overlapped Jacobian chunks do not share the graph of the overlapped Jacobian.");
+    }
+    if (jac_chunks_.size() != K || exactSumGraphOf(jac_chunks_[0]) != exactSumGraphOf(jac)) {
+      jac_chunks_.clear();
+      for (int k = 0; k < K; ++k) jac_chunks_.push_back(disc->createJacobianOp());
+      ALBANY_ASSERT(
+          exactSumGraphOf(jac_chunks_[0]) == exactSumGraphOf(jac),
+          "Reproducible assembly: the Jacobian chunks do not share the graph of the Jacobian.");
+    }
+    workset.Jac_chunks = jac_chunks_ov_;
+    for (int k = 0; k < K; ++k) {
+      auto& m = jac_chunks_ov_[k];
+      if (!isFillActive(m)) resumeFill(m);
+      assign(m, 0.0);
+      workset.Jac_chunks_kokkos[k] = getNonconstDeviceData(m);
+    }
+  }
+}
+
+void
+Application::finishExactSum(
+    Teuchos::RCP<const CombineAndScatterManager> const& cas_manager,
+    Teuchos::RCP<Thyra_Vector> const&                   f,
+    Teuchos::RCP<Thyra_LinearOp> const&                 jac)
+{
+  int const K = Albany::ExactSum::K;
+  double    S[Albany::ExactSum::K];
+
+  if (Teuchos::nonnull(f)) {
+    Teuchos::Array<Teuchos::ArrayRCP<ST const>> chunks;
+    for (int k = 0; k < K; ++k) {
+      f_chunks_[k]->assign(0.0);
+      cas_manager->combine(f_chunks_ov_[k], f_chunks_[k], CombineMode::ADD);
+      chunks.push_back(getLocalData(f_chunks_[k].getConst()));
+    }
+    auto f_data = getNonconstLocalData(f);
+    for (int i = 0; i < f_data.size(); ++i) {
+      for (int k = 0; k < K; ++k) S[k] = chunks[k][i];
+      f_data[i] = Albany::ExactSum::combine(S);
+    }
+  }
+
+  if (Teuchos::nonnull(jac)) {
+    Teuchos::Array<DeviceLocalMatrix<ST>> chunks;
+    for (int k = 0; k < K; ++k) {
+      auto& m = jac_chunks_[k];
+      if (!isFillActive(m)) resumeFill(m);
+      assign(m, 0.0);
+      cas_manager->combine(jac_chunks_ov_[k], m, CombineMode::ADD);
+      chunks.push_back(getNonconstDeviceData(m));
+    }
+    if (!isFillActive(jac)) resumeFill(jac);
+    Teuchos::RCP<Thyra_LinearOp> jac_nc    = jac;
+    auto                         jac_local = getNonconstDeviceData(jac_nc);
+    auto const nnz       = jac_local.values.extent(0);
+    for (int k = 0; k < K; ++k) {
+      ALBANY_ASSERT(chunks[k].values.extent(0) == nnz, "Reproducible assembly: Jacobian chunk size mismatch.");
+    }
+    for (std::size_t i = 0; i < nnz; ++i) {
+      for (int k = 0; k < K; ++k) S[k] = chunks[k].values(i);
+      jac_local.values(i) = Albany::ExactSum::combine(S);
+    }
+  }
+}
 
 void
 Application::computeGlobalJacobian(

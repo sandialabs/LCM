@@ -105,6 +105,20 @@ ScatterResidualBase<EvalT, Traits>::postRegistrationSetup(typename Traits::Setup
 // **********************************************************************
 // Specialization: Residual
 // **********************************************************************
+template <typename EvalT, typename Traits>
+void
+ScatterResidualBase<EvalT, Traits>::setResidualViews(typename Traits::EvalData workset)
+{
+  exact_sum_ = workset.exact_sum;
+  if (exact_sum_) {
+    ALBANY_ASSERT(
+        workset.f_chunks.size() == Albany::ExactSum::K, "ScatterResidual: reproducible assembly is on, but the workset has no residual chunks.");
+    for (int k = 0; k < Albany::ExactSum::K; ++k) f_chunks_kokkos_[k] = workset.f_chunks_kokkos[k];
+  } else {
+    f_kokkos = Albany::getNonconstDeviceData(workset.f);
+  }
+}
+
 template <typename Traits>
 ScatterResidual<PHAL::AlbanyTraits::Residual, Traits>::ScatterResidual(Teuchos::ParameterList const& p, const Teuchos::RCP<Albany::Layouts>& dl)
     : ScatterResidualBase<PHAL::AlbanyTraits::Residual, Traits>(p, dl), numFields(ScatterResidualBase<PHAL::AlbanyTraits::Residual, Traits>::numFieldsBase)
@@ -121,7 +135,7 @@ ScatterResidual<PHAL::AlbanyTraits::Residual, Traits>::operator()(const PHAL_Sca
   for (std::size_t node = 0; node < this->numNodes; node++)
     for (std::size_t eq = 0; eq < numFields; eq++) {
       const LO id = nodeID(cell, node, this->offset + eq);
-      Kokkos::atomic_fetch_add(&f_kokkos(id), d_val_kokkos(eq)(cell, node));
+      this->addToResidual(id, d_val_kokkos(eq)(cell, node));
     }
 }
 
@@ -133,7 +147,7 @@ ScatterResidual<PHAL::AlbanyTraits::Residual, Traits>::operator()(const PHAL_Sca
   for (std::size_t node = 0; node < this->numNodes; node++)
     for (std::size_t eq = 0; eq < numFields; eq++) {
       const LO id = nodeID(cell, node, this->offset + eq);
-      Kokkos::atomic_fetch_add(&f_kokkos(id), this->valVec(cell, node, eq));
+      this->addToResidual(id, this->valVec(cell, node, eq));
     }
 }
 
@@ -146,7 +160,7 @@ ScatterResidual<PHAL::AlbanyTraits::Residual, Traits>::operator()(const PHAL_Sca
     for (std::size_t i = 0; i < numDims; i++)
       for (std::size_t j = 0; j < numDims; j++) {
         const LO id = nodeID(cell, node, this->offset + i * numDims + j);
-        Kokkos::atomic_fetch_add(&f_kokkos(id), this->valTensor(cell, node, i, j));
+        this->addToResidual(id, this->valTensor(cell, node, i, j));
       }
 }
 
@@ -164,7 +178,7 @@ ScatterResidual<PHAL::AlbanyTraits::Residual, Traits>::evaluateFields(typename T
   nodeID = workset.wsElNodeEqID;
 
   // Get Tpetra vector view from a specific device
-  f_kokkos = Albany::getNonconstDeviceData(f);
+  this->setResidualViews(workset);
 
   // Element death: extract death status into a device-compatible view.
   // The death_status_vec is set by the ACE solver from the previous
@@ -236,7 +250,7 @@ ScatterResidual<PHAL::AlbanyTraits::Jacobian, Traits>::operator()(const PHAL_Sca
   for (std::size_t node = 0; node < this->numNodes; node++)
     for (std::size_t eq = 0; eq < numFields; eq++) {
       const LO id = nodeID(cell, node, this->offset + eq);
-      Kokkos::atomic_fetch_add(&f_kokkos(id), (d_val_kokkos(eq)(cell, node)).val());
+      this->addToResidual(id, (d_val_kokkos(eq)(cell, node)).val());
     }
 }
 
@@ -267,7 +281,7 @@ ScatterResidual<PHAL::AlbanyTraits::Jacobian, Traits>::operator()(const PHAL_Sca
       auto valptr = d_val_kokkos(eq)(cell, node);
       for (int lunk = 0; lunk < nunk; lunk++) {
         ST val = valptr.fastAccessDx(lunk);
-        Jac_kokkos.sumIntoValues(col[lunk], &row, 1, &val, false, true);
+        this->addToJacobian(col[lunk], &row, 1, &val);
       }
     }
   }
@@ -300,7 +314,7 @@ ScatterResidual<PHAL::AlbanyTraits::Jacobian, Traits>::operator()(const PHAL_Sca
       row         = nodeID(cell, node, this->offset + eq);
       auto valptr = d_val_kokkos(eq)(cell, node);
       for (int i = 0; i < nunk; ++i) vals[i] = valptr.fastAccessDx(i);
-      Jac_kokkos.sumIntoValues(row, col, nunk, vals, false, true);
+      this->addToJacobian(row, col, nunk, vals);
     }
   }
 }
@@ -313,7 +327,7 @@ ScatterResidual<PHAL::AlbanyTraits::Jacobian, Traits>::operator()(const PHAL_Sca
   for (std::size_t node = 0; node < this->numNodes; node++) {
     for (std::size_t eq = 0; eq < numFields; eq++) {
       const LO id = nodeID(cell, node, this->offset + eq);
-      Kokkos::atomic_fetch_add(&f_kokkos(id), (this->valVec(cell, node, eq)).val());
+      this->addToResidual(id, (this->valVec(cell, node, eq)).val());
     }
   }
 }
@@ -345,7 +359,7 @@ ScatterResidual<PHAL::AlbanyTraits::Jacobian, Traits>::operator()(const PHAL_Sca
       if (((this->valVec)(cell, node, eq)).hasFastAccess()) {
         for (int lunk = 0; lunk < nunk; lunk++) {
           ST val = ((this->valVec)(cell, node, eq)).fastAccessDx(lunk);
-          Jac_kokkos.sumIntoValues(col[lunk], &row, 1, &val, false, true);
+          this->addToJacobian(col[lunk], &row, 1, &val);
         }
       }  // has fast access
     }
@@ -379,7 +393,7 @@ ScatterResidual<PHAL::AlbanyTraits::Jacobian, Traits>::operator()(const PHAL_Sca
       row = nodeID(cell, node, this->offset + eq);
       if (((this->valVec)(cell, node, eq)).hasFastAccess()) {
         for (int i = 0; i < nunk; ++i) vals[i] = (this->valVec)(cell, node, eq).fastAccessDx(i);
-        Jac_kokkos.sumIntoValues(row, col, nunk, vals, false, true);
+        this->addToJacobian(row, col, nunk, vals);
       }
     }
   }
@@ -394,7 +408,7 @@ ScatterResidual<PHAL::AlbanyTraits::Jacobian, Traits>::operator()(const PHAL_Sca
     for (std::size_t i = 0; i < numDims; i++)
       for (std::size_t j = 0; j < numDims; j++) {
         const LO id = nodeID(cell, node, this->offset + i * numDims + j);
-        Kokkos::atomic_fetch_add(&f_kokkos(id), (this->valTensor(cell, node, i, j)).val());
+        this->addToResidual(id, (this->valTensor(cell, node, i, j)).val());
       }
 }
 
@@ -425,7 +439,7 @@ ScatterResidual<PHAL::AlbanyTraits::Jacobian, Traits>::operator()(const PHAL_Sca
       if (((this->valTensor)(cell, node, eq / numDims, eq % numDims)).hasFastAccess()) {
         for (int lunk = 0; lunk < nunk; lunk++) {
           ST val = ((this->valTensor)(cell, node, eq / numDims, eq % numDims)).fastAccessDx(lunk);
-          Jac_kokkos.sumIntoValues(col[lunk], &row, 1, &val, false, true);
+          this->addToJacobian(col[lunk], &row, 1, &val);
         }
       }  // has fast access
     }
@@ -459,7 +473,7 @@ ScatterResidual<PHAL::AlbanyTraits::Jacobian, Traits>::operator()(const PHAL_Sca
       row = nodeID(cell, node, this->offset + eq);
       if (((this->valTensor)(cell, node, eq / numDims, eq % numDims)).hasFastAccess()) {
         for (int i = 0; i < nunk; ++i) vals[i] = (this->valTensor)(cell, node, eq / numDims, eq % numDims).fastAccessDx(i);
-        Jac_kokkos.sumIntoValues(row, col, nunk, vals, false, true);
+        this->addToJacobian(row, col, nunk, vals);
       }
     }
   }
@@ -483,9 +497,14 @@ ScatterResidual<PHAL::AlbanyTraits::Jacobian, Traits>::evaluateFields(typename T
   // Get Kokkos vector view and local matrix
   bool const loadResid = Teuchos::nonnull(workset.f);
   if (loadResid) {
-    f_kokkos = workset.f_kokkos;
+    this->setResidualViews(workset);
+  } else {
+    this->exact_sum_ = workset.exact_sum;
   }
   Jac_kokkos = workset.Jac_kokkos;
+  if (workset.exact_sum) {
+    for (int k = 0; k < Albany::ExactSum::K; ++k) Jac_chunks_kokkos_[k] = workset.Jac_chunks_kokkos[k];
+  }
 
   // Element death: extract death status into a device-compatible view.
   // Must use the same source as the Residual scatter specialization

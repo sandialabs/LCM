@@ -12,12 +12,14 @@
 #include <vector>
 
 #include "Albany_DiscretizationUtils.hpp"
+#include "Albany_ExactSum.hpp"
 #include "Albany_SacadoTypes.hpp"
 #include "Albany_StateInfoStruct.hpp"
 #include "Albany_ThyraTypes.hpp"
 #include "Albany_TpetraTypes.hpp"
 #include "PHAL_Setup.hpp"
 #include "Sacado_Fad_Kokkos_ViewFactory.hpp"
+#include "Teuchos_Array.hpp"
 #include "Teuchos_Comm.hpp"
 #include "Teuchos_RCP.hpp"
 
@@ -69,6 +71,16 @@ struct Workset
 
   Albany::DeviceView1d<ST>      f_kokkos;
   Albany::DeviceLocalMatrix<ST> Jac_kokkos;
+
+  // Reproducible assembly (see Albany_ExactSum.hpp). When exact_sum is true,
+  // the scatter evaluators split each contribution into chunks and add them
+  // into f_chunks and Jac_chunks, which have the layouts of f and Jac, instead
+  // of adding them into f and Jac.
+  bool                                         exact_sum{false};
+  Teuchos::Array<Teuchos::RCP<Thyra_Vector>>   f_chunks;
+  Teuchos::Array<Teuchos::RCP<Thyra_LinearOp>> Jac_chunks;
+  Albany::DeviceView1d<ST>                     f_chunks_kokkos[Albany::ExactSum::K];
+  Albany::DeviceLocalMatrix<ST>                Jac_chunks_kokkos[Albany::ExactSum::K];
 
   Teuchos::RCP<Albany::NodeSetList>      nodeSets;
   Teuchos::RCP<Albany::NodeSetCoordList> nodeSetCoords;

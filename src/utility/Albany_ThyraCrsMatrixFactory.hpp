@@ -73,6 +73,15 @@ struct ThyraCrsMatrixFactory
   Teuchos::RCP<const Tpetra_CrsGraph>
   getTpetraGraph() const;
 
+  // Reorder the column Map of the filled graph by ascending global id. Each
+  // row of a matrix built on the graph then lists its entries in global-id
+  // order on any partition, so a matrix-vector product adds every row in the
+  // same order, and gives the same bits, on any number of ranks. Ifpack2 and
+  // MueLu expect the default column order (owned columns first), so use this
+  // only with solvers that do not depend on it, such as Amesos2.
+  void
+  sortColumnsByGlobalId();
+
  private:
   // Struct hiding the concrete implementation. This is an implementation
   // detail of this class, so it's private and its implementation is not in the

@@ -102,6 +102,7 @@ template <typename Traits>
 void
 MortarContactResidual<PHAL::AlbanyTraits::Residual, Traits>::evaluateFields(typename Traits::EvalData workset)
 {
+  ALBANY_ASSERT(!workset.exact_sum, "MortarContactResidual does not support reproducible assembly (Reproducible Assembly: true).");
 #if defined(ALBANY_TIMER)
   auto start = std::chrono::high_resolution_clock::now();
 #endif
@@ -381,6 +382,7 @@ template <typename Traits>
 void
 MortarContactResidual<PHAL::AlbanyTraits::Jacobian, Traits>::evaluateFields(typename Traits::EvalData workset)
 {
+  ALBANY_ASSERT(!workset.exact_sum, "MortarContactResidual does not support reproducible assembly (Reproducible Assembly: true).");
 #if defined(ALBANY_TIMER)
   auto start = std::chrono::high_resolution_clock::now();
 #endif

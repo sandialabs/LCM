@@ -6,6 +6,7 @@
 #define PHAL_SCATTER_RESIDUAL_HPP
 
 #include "Albany_DiscretizationUtils.hpp"
+#include "Albany_ExactSum.hpp"
 #include "Albany_KokkosTypes.hpp"
 #include "Albany_Layouts.hpp"
 #include "Kokkos_DualView.hpp"
@@ -63,6 +64,28 @@ class ScatterResidualBase : public PHX::EvaluatorWithBaseImpl<Traits>, public PH
   // Element death: skip scatter for dead cells (death_status_vec > 0).
   Kokkos::View<double*, PHX::Device> death_status_;
   bool                               have_death_status_{false};
+
+  // Reproducible assembly (see PHAL::Workset::exact_sum).
+  bool                     exact_sum_{false};
+  Albany::DeviceView1d<ST> f_chunks_kokkos_[Albany::ExactSum::K];
+
+  // Take the residual views, plain or chunked, from the workset.
+  void
+  setResidualViews(typename Traits::EvalData workset);
+
+  // Add v to residual entry id.
+  KOKKOS_INLINE_FUNCTION
+  void
+  addToResidual(LO const id, ST const v) const
+  {
+    if (exact_sum_) {
+      double c[Albany::ExactSum::K];
+      Albany::ExactSum::split(v, c);
+      for (int k = 0; k < Albany::ExactSum::K; ++k) Kokkos::atomic_fetch_add(&f_chunks_kokkos_[k](id), c[k]);
+    } else {
+      Kokkos::atomic_fetch_add(&f_kokkos(id), v);
+    }
+  }
 };
 
 template <typename EvalT, typename Traits>
@@ -232,6 +255,25 @@ class ScatterResidual<PHAL::AlbanyTraits::Jacobian, Traits> : public ScatterResi
  private:
   int                           neq, nunk, numDims;
   Albany::DeviceLocalMatrix<ST> Jac_kokkos;
+  Albany::DeviceLocalMatrix<ST> Jac_chunks_kokkos_[Albany::ExactSum::K];
+
+  // Add vals to the n entries (row, cols[i]) of the Jacobian.
+  KOKKOS_INLINE_FUNCTION
+  void
+  addToJacobian(LO const row, LO const* cols, int const n, ST const* vals) const
+  {
+    if (this->exact_sum_) {
+      ST chunks[Albany::ExactSum::K][500];
+      for (int i = 0; i < n; ++i) {
+        double c[Albany::ExactSum::K];
+        Albany::ExactSum::split(vals[i], c);
+        for (int k = 0; k < Albany::ExactSum::K; ++k) chunks[k][i] = c[k];
+      }
+      for (int k = 0; k < Albany::ExactSum::K; ++k) Jac_chunks_kokkos_[k].sumIntoValues(row, cols, n, chunks[k], false, true);
+    } else {
+      Jac_kokkos.sumIntoValues(row, cols, n, vals, false, true);
+    }
+  }
 
   typedef ScatterResidualBase<PHAL::AlbanyTraits::Jacobian, Traits> Base;
   using Base::f_kokkos;

@@ -1720,6 +1720,7 @@ STKDiscretization::fillCompleteGraphs()
   m_overlap_jac_factory->fillComplete();
 
   m_jac_factory = Teuchos::rcp(new ThyraCrsMatrixFactory(m_vs, m_vs, m_overlap_jac_factory));
+  if (sort_jacobian_columns_) m_jac_factory->sortColumnsByGlobalId();
 }
 
 void
@@ -1801,6 +1802,7 @@ STKDiscretization::setConstrainedDOFs(std::set<GO> const& constrained_dof_gids, 
   filtered_overlap_factory->fillComplete();
   *out << "DBC elimination: exporting to reduced owned graph...\n";
   m_jac_factory = Teuchos::rcp(new ThyraCrsMatrixFactory(m_vs, m_vs, filtered_overlap_factory));
+  if (sort_jacobian_columns_) m_jac_factory->sortColumnsByGlobalId();
   *out << "DBC elimination: graph rebuild complete.\n";
 
   // setupMLCoords() populated MueLu/FROSch with coordinates and a nullspace

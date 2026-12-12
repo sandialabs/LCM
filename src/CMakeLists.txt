@@ -17,6 +17,7 @@ set(CMAKE_REQUIRED_FLAGS ${Trilinos_CXX_FLAGS})
 
 set(SOURCES
     Albany_SolverFactory.cpp
+    Albany_ReproducibleNOX.cpp
     Albany_Utils.cpp
     PHAL_Dimension.cpp
     PHAL_Setup.cpp
@@ -52,6 +53,7 @@ set(HEADERS
     Albany_ScalarOrdinalTypes.hpp
     Albany_SchwarzTransfer.hpp
     Albany_SolverFactory.hpp
+    Albany_ReproducibleNOX.hpp
     Albany_StateManager.hpp
     Albany_StateInfoStruct.hpp
     Albany_StatelessObserverImpl.hpp

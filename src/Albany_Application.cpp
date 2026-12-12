@@ -33,6 +33,7 @@
 #include "Albany_ScalarResponseFunction.hpp"
 #include "Albany_SchwarzTransfer.hpp"
 #include "Albany_ExactSum.hpp"
+#include "Albany_ReproducibleNOX.hpp"
 #include "Albany_ThyraUtils.hpp"
 #include "Albany_TpetraThyraUtils.hpp"
 #include "PHAL_Utilities.hpp"
@@ -1268,6 +1269,12 @@ Application::finalSetUp(const Teuchos::RCP<Teuchos::ParameterList>& params, Teuc
 
   // Allow Problem to add custom NOX status test
   problem->applyProblemSpecificSolverSettings(params);
+
+  // With reproducible assembly, also make NOX's convergence tests and line
+  // search independent of the rank count.
+  if (problemParams->get("Reproducible Assembly", false) && params->isSublist("Piro")) {
+    Albany::makeNOXReproducible(params->sublist("Piro"));
+  }
 
   ignore_residual_in_jacobian = problemParams->get("Ignore Residual In Jacobian", false);
 

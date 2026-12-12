@@ -112,18 +112,38 @@ combine(double const S[K])
 }
 
 // Sum the values of all ranks. The result is the same, bit for bit, for any
-// distribution of the values over the ranks: the chunk sums are exact on each
-// rank and in the MPI reduction, since they stay integers below 2^53.
+// distribution of the values over the ranks. Each rank adds its chunks in
+// 64-bit integers and moves the carries up, so that every chunk but the top
+// one is below 2^B; the MPI sum of those chunks is then exact for fewer than
+// 2^(53-B) ranks.
 inline double
 sumAll(Teuchos::Comm<int> const& comm, Teuchos::ArrayView<double const> const values)
 {
-  double local[K] = {0.0}, global[K] = {0.0};
+  std::int64_t acc[K] = {0};
+  bool         finite = true;
+  double       naninf = 0.0;
   for (double const x : values) {
+    if (!std::isfinite(x)) {
+      finite = false;
+      naninf += x;
+      continue;
+    }
     double c[K];
     split(x, c);
-    for (int k = 0; k < K; ++k) local[k] += c[k];
+    for (int k = 0; k < K; ++k) acc[k] += static_cast<std::int64_t>(c[k]);
   }
-  Teuchos::reduceAll<int, double>(comm, Teuchos::REDUCE_SUM, K, local, global);
+  std::int64_t const base = std::int64_t(1) << B;
+  for (int k = 0; k < K - 1; ++k) {
+    std::int64_t q = acc[k] / base;
+    if (acc[k] - q * base < 0) --q;
+    acc[k] -= q * base;
+    acc[k + 1] += q;
+  }
+  double local[K + 1], global[K + 1];
+  for (int k = 0; k < K; ++k) local[k] = static_cast<double>(acc[k]);
+  local[K] = finite ? 0.0 : naninf;
+  Teuchos::reduceAll<int, double>(comm, Teuchos::REDUCE_SUM, K + 1, local, global);
+  if (global[K] != 0.0 || !std::isfinite(global[K])) return global[K];
   return combine(global);
 }
 

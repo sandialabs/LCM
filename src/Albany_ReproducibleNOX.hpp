@@ -103,6 +103,14 @@ class ReproducibleMeritFunction : public NOX::MeritFunction::Generic
 void
 makeNOXReproducible(Teuchos::ParameterList& piro_params);
 
+// Require every Stratimikos solver under the given (Piro) list to be an
+// Amesos2 direct solver without a preconditioner, and abort otherwise.
+// Iterative solvers depend on the partition, and Ifpack2 and MueLu also
+// assume the default column order of the Jacobian, which reproducible
+// assembly replaces with global-id order: in parallel they then fail or hang.
+void
+requireDirectSolvers(Teuchos::ParameterList const& piro_params);
+
 }  // namespace Albany
 
 #endif  // ALBANY_REPRODUCIBLE_NOX_HPP

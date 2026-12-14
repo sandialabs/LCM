@@ -1273,6 +1273,7 @@ Application::finalSetUp(const Teuchos::RCP<Teuchos::ParameterList>& params, Teuc
   // With reproducible assembly, also make NOX's convergence tests and line
   // search independent of the rank count.
   if (problemParams->get("Reproducible Assembly", false) && params->isSublist("Piro")) {
+    Albany::requireDirectSolvers(params->sublist("Piro"));
     Albany::makeNOXReproducible(params->sublist("Piro"));
   }
 

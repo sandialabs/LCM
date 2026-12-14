@@ -232,4 +232,38 @@ makeNOXReproducible(Teuchos::ParameterList& piro_params)
   walk(piro_params);
 }
 
+namespace {
+void
+checkSolvers(Teuchos::ParameterList const& p, std::string const& path)
+{
+  for (auto it = p.begin(); it != p.end(); ++it) {
+    std::string const& name = p.name(it);
+    if (!p.isSublist(name)) continue;
+    auto const&       sub      = p.sublist(name);
+    std::string const sub_path = path + "->" + name;
+    if (name == "Stratimikos") {
+      // Only what the input sets: an explicit time integrator, such as the ACE
+      // thermal step, carries a Stratimikos list it never uses.
+      std::string const solver = sub.isType<std::string>("Linear Solver Type") ? sub.get<std::string>("Linear Solver Type") : "Amesos2";
+      std::string const prec   = sub.isType<std::string>("Preconditioner Type") ? sub.get<std::string>("Preconditioner Type") : "None";
+      ALBANY_ASSERT(
+          solver == "Amesos2" && prec == "None",
+          "Reproducible Assembly requires a direct solver: in " << sub_path << ", set 'Linear Solver Type: Amesos2' (KLU2 with "
+                                                                   "IsContiguous: false) and 'Preconditioner Type: None' (found '"
+                                                                << solver << "' and '" << prec
+                                                                << "'). Iterative solvers depend on the partition, and Ifpack2 and "
+                                                                   "MueLu do not work with the global-id column order this option uses.");
+    } else {
+      checkSolvers(sub, sub_path);
+    }
+  }
+}
+}  // namespace
+
+void
+requireDirectSolvers(Teuchos::ParameterList const& piro_params)
+{
+  checkSolvers(piro_params, "Piro");
+}
+
 }  // namespace Albany

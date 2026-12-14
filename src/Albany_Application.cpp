@@ -14,12 +14,14 @@
 
 #include "Teuchos_DefaultMpiComm.hpp"
 #include "stk_mesh/base/BulkData.hpp"
+#include "stk_mesh/base/FieldData.hpp"
 #include "stk_mesh/base/Part.hpp"
 #include "stk_mesh/base/SkinBoundary.hpp"
 #include "stk_util/parallel/ParallelReduceBool.hpp"
 
 #include "AAdapt_RC_Manager.hpp"
 #include "Albany_AbstractSTKMeshStruct.hpp"
+#include "Albany_OrdinarySTKFieldContainer.hpp"
 #include "Albany_STKDiscretization.hpp"
 #include "Albany_DataTypes.hpp"
 #include "utility/Albany_GlobalLocalIndexer.hpp"
@@ -1006,23 +1008,39 @@ Application::injectConstrainedDOFValues(double time, bool fill_has_xdot, bool fi
       schwarz_xfer[key]         = Albany::computeSchwarzTransferDTK(*this, coupled_app, ns_id);
     }
   }
-  for (auto& desc : dbc_state_.descriptors) {
-    if (desc.kind != DBCDescriptor::Kind::Schwarz || !desc.schwarz_initialized) continue;
-    auto const key = std::make_pair(desc.schwarz_coupled_app_idx, desc.schwarz_nodeset_id);
-    auto       it  = schwarz_xfer.find(key);
-    if (it == schwarz_xfer.end()) continue;
-    auto const& xfer = it->second;
-    // The DTK target MV is created from this app's solution_field_dtk STK
-    // field via createFieldMultiVector. Its row LID space matches the overlap
-    // node LID space (StrongSchwarzBC's weak-path consumer relies on the same
-    // x_dof / neq indexing, which empirically works).
-    LO const node_lid         = desc.overlap_lid / neq;
-    desc.schwarz_cached_value = xfer[0]->getData(desc.schwarz_eq)[node_lid];
-    if (xfer.size() > 1) {
-      desc.schwarz_cached_velocity = xfer[1]->getData(desc.schwarz_eq)[node_lid];
-    }
-    if (xfer.size() > 2) {
-      desc.schwarz_cached_acceleration = xfer[2]->getData(desc.schwarz_eq)[node_lid];
+  // Read the transferred values from this app's solution_field_dtk STK
+  // fields, by node. The DTK target MultiVector cannot be indexed by the
+  // overlap node LID: its rows are only this rank's OWNED nodes, in STK
+  // bucket order. That order matches the overlap LID order in serial by
+  // accident, but in parallel a shared node's overlap LID points at the
+  // wrong row or past the end of the vector (garbage, NaN). MapOperator::
+  // apply pushes the result into the STK field and copies owned values to
+  // shared nodes, so the field holds the right value at every local node.
+  if (!schwarz_xfer.empty()) {
+    auto* const stk_disc = dynamic_cast<STKDiscretization*>(disc.get());
+    ALBANY_ASSERT(stk_disc != nullptr, "Schwarz coupling requires an STK discretization.");
+    auto const dtk_fields = Teuchos::rcp_dynamic_cast<OrdinarySTKFieldContainer<true>>(
+                                stk_disc->getSTKMeshStruct()->getFieldContainer(), true)
+                                ->getSolutionFieldDTKArray();
+    stk::mesh::BulkData const& bulk            = stk_disc->getSTKBulkData();
+    auto const                 overlap_indexer = Albany::createGlobalLocalIndexer(disc->getOverlapVectorSpace());
+    for (auto& desc : dbc_state_.descriptors) {
+      if (desc.kind != DBCDescriptor::Kind::Schwarz || !desc.schwarz_initialized) continue;
+      auto const key = std::make_pair(desc.schwarz_coupled_app_idx, desc.schwarz_nodeset_id);
+      auto       it  = schwarz_xfer.find(key);
+      if (it == schwarz_xfer.end()) continue;
+      int const num_slots = it->second.size();
+      GO const  dof_gid   = overlap_indexer->getGlobalElement(desc.overlap_lid);
+      ALBANY_ASSERT(dof_gid % neq == desc.schwarz_eq, "Schwarz descriptor DOF does not match its equation.");
+      // Albany node GIDs are 0-based; STK entity ids are 1-based.
+      stk::mesh::Entity const node = bulk.get_entity(stk::topology::NODE_RANK, dof_gid / neq + 1);
+      ALBANY_ASSERT(bulk.is_valid(node), "Schwarz descriptor node is not on this rank.");
+      auto const value_at = [&](int slot) {
+        return dtk_fields[slot]->data().entity_values(node)(stk::mesh::ComponentIdx(desc.schwarz_eq));
+      };
+      desc.schwarz_cached_value = value_at(0);
+      if (num_slots > 1) desc.schwarz_cached_velocity = value_at(1);
+      if (num_slots > 2) desc.schwarz_cached_acceleration = value_at(2);
     }
   }
 

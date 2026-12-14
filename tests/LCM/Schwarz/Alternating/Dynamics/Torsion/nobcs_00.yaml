@@ -42,7 +42,7 @@ LCM:
     Exodus Residual Name: resid
     Separate Evaluators by Element Block: true
     Number Of Time Derivatives: 2
-    Exodus Write Interval: 10
+    Exodus Write Interval: 3
   Piro:
     Tempus:
       Integrator Name: Tempus Integrator

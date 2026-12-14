@@ -50,6 +50,8 @@ NodalFieldProjector::NodalFieldProjector(
   auto  mesh_specs    = disc->getMeshStruct()->getMeshSpecs();
   auto  phx_setup     = app_->getPhxSetup();
 
+  bool const app_reproducible = app_->getProblemPL()->get<bool>("Reproducible Assembly", false);
+
   // The "Use Composite Tet 10" flag is a per-element-block material property,
   // so the saved IP states of a composite block were written on the composite
   // quadrature. Read the same material database the assembly used, so the
@@ -154,6 +156,7 @@ NodalFieldProjector::NodalFieldProjector(
     // Problem"). Kept alive in param_lists_ for the field manager's lifetime.
     auto pfp = Teuchos::rcp(new Teuchos::ParameterList("Parameters From Problem"));
     pfp->set<bool>("Use Composite Tet 10", is_ct10);
+    pfp->set<bool>("Reproducible Assembly", app_reproducible);
     param_lists_.push_back(pfp);
 
     auto pp = Teuchos::rcp(new Teuchos::ParameterList("Project IP to Nodal Field"));
@@ -221,6 +224,8 @@ registerNodalFieldProjectionStates(
 
   auto& state_manager = app->getStateMgr();
 
+  bool const app_reproducible = app->getProblemPL()->get<bool>("Reproducible Assembly", false);
+
   Teuchos::RCP<MaterialDatabase> material_db;
   {
     auto problem_pl = app->getProblemPL();
@@ -267,6 +272,7 @@ registerNodalFieldProjectionStates(
 
     auto pfp = Teuchos::rcp(new Teuchos::ParameterList("Parameters From Problem"));
     pfp->set<bool>("Use Composite Tet 10", is_ct10);
+    pfp->set<bool>("Reproducible Assembly", app_reproducible);
 
     auto pp = Teuchos::rcp(new Teuchos::ParameterList("Project IP to Nodal Field"));
     pp->set<Teuchos::ParameterList*>("Parameter List", config.get());

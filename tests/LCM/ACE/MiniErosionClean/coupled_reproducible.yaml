@@ -1,0 +1,21 @@
+# The denudation case of coupled_denudation.yaml with "Reproducible Assembly"
+# on in both subdomains and the mechanical solve done by KLU2 with
+# IsContiguous = false. Serial and parallel runs must then produce identical
+# output (GitHub #128).
+LCM:
+  Alternating System:
+    Model Input Files: ['thermal_reproducible.yaml', 'mechanical_reproducible.yaml']
+    Initial Time: 0.0 #   [sec]
+    Final Time: 9000.0 #  [sec] (full run: 64800.0)
+    Initial Time Step: 225.0 # [sec]
+    Maximum Steps: 10000
+    Minimum Time Step: 1.0e-04 # [sec]
+    Maximum Time Step: 225.0 # [sec]
+    Reduction Factor: 0.5
+    Amplification Factor: 1.1
+    Exodus Write Interval: 10
+    Exodus ACE Output File Initial Index: 0
+  Problem:
+    Solution Method: ACE Sequential Thermo-Mechanical
+    Phalanx Graph Visualization Detail: 0
+...

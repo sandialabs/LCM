@@ -157,3 +157,30 @@ add_test(
 set_tests_properties(ACE_${testName}_Newmark_Serial
                      PROPERTIES LABELS "LCM;Tpetra;Forward"
                                 RESOURCE_LOCK ACE_${testName}_workdir)
+
+# --- Test 5: serial/parallel reproducibility --------------------------------
+#
+# The denudation case with "Reproducible Assembly" on and the mechanical solve
+# done by KLU2 with IsContiguous = false. The serial and np4 results must be
+# identical: exodiff with zero tolerance on every variable and time step
+# (GitHub #128).
+configure_file(${CMAKE_CURRENT_SOURCE_DIR}/coupled_reproducible.yaml
+               ${CMAKE_CURRENT_BINARY_DIR}/coupled_reproducible.yaml COPYONLY)
+configure_file(${CMAKE_CURRENT_SOURCE_DIR}/thermal_reproducible.yaml
+               ${CMAKE_CURRENT_BINARY_DIR}/thermal_reproducible.yaml COPYONLY)
+configure_file(${CMAKE_CURRENT_SOURCE_DIR}/mechanical_reproducible.yaml
+               ${CMAKE_CURRENT_BINARY_DIR}/mechanical_reproducible.yaml COPYONLY)
+configure_file(${CMAKE_CURRENT_SOURCE_DIR}/runtest_reproducible.cmake
+               ${CMAKE_CURRENT_BINARY_DIR}/runtest_reproducible.cmake COPYONLY)
+add_test(
+  NAME ACE_${testName}_Reproducible_Serial_np4
+  COMMAND
+  ${CMAKE_COMMAND} "-DSERIAL_PROG=${SerialAlbany.exe}" "-DPARALLEL_PROG=${Albany.exe}"
+    -DTEST_ARGS=coupled_reproducible.yaml -DMPIMNP=${MPIMNP}
+    -DSEACAS_EPU=${SEACAS_EPU} -DSEACAS_EXODIFF=${SEACAS_EXODIFF}
+    -DOUTPUT_FILENAME=reproducible.e -P
+    ${CMAKE_CURRENT_BINARY_DIR}/runtest_reproducible.cmake)
+set_tests_properties(ACE_${testName}_Reproducible_Serial_np4
+                     PROPERTIES LABELS "LCM;Tpetra;Forward"
+                                PROCESSORS ${MPIMNP}
+                                RESOURCE_LOCK ACE_${testName}_workdir)

@@ -2,6 +2,8 @@
 // Sandia, LLC (NTESS). This Software is released under the BSD license detailed
 // in the file license.txt in the top-level Albany directory.
 
+#include "Albany_ExactSum.hpp"
+#include "Teuchos_CommHelpers.hpp"
 #include "Adapt_NodalDataVector.hpp"
 #include "Albany_config.h"
 #include "ProjectIPtoNodalField.hpp"
@@ -41,6 +43,11 @@ class ProjectIPtoNodalFieldManager : public Adapt::NodalDataBase::Manager
   Teuchos::RCP<Thyra_MultiVector>                   ip_field;
   Teuchos::RCP<const Albany::ThyraCrsMatrixFactory> ovl_graph_factory;
   bool                                              is_static;
+  // Reproducible assembly: accumulate the mass matrix and the right-hand side
+  // in Albany::ExactSum chunks (overlapped), so that the projection does not
+  // depend on the partition.
+  bool                                            exact{false};
+  Teuchos::Array<Teuchos::RCP<Thyra_MultiVector>> ip_chunks;
   // Start position in the nodal vector database, and number of vectors we're
   // using.
   int ndb_start, ndb_numvecs;
@@ -341,12 +348,41 @@ class ProjectIPtoNodalFieldManager::MassLinearOp
     return is_static_;
   }
 
+  // With reproducible assembly, the overlapped chunk matrices the values are
+  // split into; empty otherwise.
+  Teuchos::Array<Teuchos::RCP<Thyra_LinearOp>>&
+  chunk_ops()
+  {
+    return chunk_ops_;
+  }
+
   static MassLinearOp*
   create(EMassLinearOpType::Enum type);
 
  protected:
-  Teuchos::RCP<Thyra_LinearOp> linear_op_;
-  bool                         is_static_;
+  // Add the values of one row, directly or split into the chunk matrices.
+  void
+  add(GO const global_row, Teuchos::ArrayView<GO const> const cols, Teuchos::ArrayView<ST const> const vals)
+  {
+    if (chunk_ops_.empty()) {
+      LO const ret = Albany::addToGlobalRowValues(linear_op_, global_row, cols, vals);
+      ALBANY_PANIC(ret != 0, "Albany::addToGlobalRowValues failed: global row " << global_row << " of mass matrix is missing elements \n");
+      return;
+    }
+    int const          K = Albany::ExactSum::K;
+    std::vector<double> c(vals.size() * K);
+    for (int j = 0; j < vals.size(); ++j) Albany::ExactSum::split(vals[j], &c[j * K]);
+    Teuchos::Array<ST> chunk_vals(vals.size());
+    for (int k = 0; k < K; ++k) {
+      for (int j = 0; j < vals.size(); ++j) chunk_vals[j] = c[j * K + k];
+      LO const ret = Albany::addToGlobalRowValues(chunk_ops_[k], global_row, cols, chunk_vals());
+      ALBANY_PANIC(ret != 0, "Albany::addToGlobalRowValues failed: global row " << global_row << " of mass matrix is missing elements \n");
+    }
+  }
+
+  Teuchos::RCP<Thyra_LinearOp>                 linear_op_;
+  bool                                         is_static_;
+  Teuchos::Array<Teuchos::RCP<Thyra_LinearOp>> chunk_ops_;
 };
 
 class ProjectIPtoNodalFieldManager::FullMassLinearOp : public ProjectIPtoNodalFieldManager::MassLinearOp
@@ -375,8 +411,7 @@ class ProjectIPtoNodalFieldManager::FullMassLinearOp : public ProjectIPtoNodalFi
           vals.push_back(mass_value);
         }
         if (is_static_graph) {
-          const LO ret = Albany::addToGlobalRowValues(this->linear_op_, global_row, cols(), vals());
-          ALBANY_PANIC(ret != 0, "Albany::addToGlobalRowValues failed: global row " << global_row << " of mass matrix is missing elements \n");
+          this->add(global_row, cols(), vals());
         } else {
           ALBANY_ABORT("Albany is switching to static graph, so ProjectIPtoNodalField \n" << "response is not supported with dynamic graph!\n");
           // IKT, FIXME: does this case need to be implemented?
@@ -410,7 +445,7 @@ class ProjectIPtoNodalFieldManager::LumpedMassLinearOp : public ProjectIPtoNodal
         }
         const Teuchos::Array<ST> vals(1, diag);
         if (is_static_graph) {
-          Albany::addToGlobalRowValues(this->linear_op_, global_row, cols(), vals());
+          this->add(global_row, cols(), vals());
         } else {
           ALBANY_ABORT("Albany is switching to static graph, so ProjectIPtoNodalField \n" << "response is not supported with dynamic graph!\n");
           // IKT, FIXME: does this case need to be implemented?
@@ -520,6 +555,15 @@ ProjectIPtoNodalField<PHAL::AlbanyTraits::Residual, Traits>::ProjectIPtoNodalFie
   std::string const key_suffix = field_name_prefix + (num_fields_ > 0 ? plist->get<std::string>(Albany::strint("IP Field Name", 0)) : "");
   bool const        first      = initManager(plist, key_suffix);
 
+  // Reproducible assembly (problem option): exact sums and a direct solve, so
+  // that the projected fields do not depend on the partition.
+  bool reproducible = false;
+  if (p.isType<Teuchos::RCP<Teuchos::ParameterList>>("Parameters From Problem")) {
+    auto pfp = p.get<Teuchos::RCP<Teuchos::ParameterList>>("Parameters From Problem");
+    if (Teuchos::nonnull(pfp)) reproducible = pfp->get<bool>("Reproducible Assembly", false);
+  }
+  mgr_->exact = reproducible;
+
   // Resize field vectors.
   ip_field_names_.resize(num_fields_);
   ip_field_layouts_.resize(num_fields_);
@@ -577,6 +621,15 @@ ProjectIPtoNodalField<PHAL::AlbanyTraits::Residual, Traits>::ProjectIPtoNodalFie
     Teuchos::RCP<Teuchos::ParameterList> solver_list = Teuchos::rcp(new Teuchos::ParameterList);
     // Use what has been provided.
     if (plist->isSublist("Solver Options")) solver_list->setParameters(plist->sublist("Solver Options"));
+    if (reproducible) {
+      // A direct solve whose result does not depend on the distribution; an
+      // iterative solver's would.
+      solver_list->set<std::string>("Linear Solver Type", "Amesos2");
+      solver_list->set<std::string>("Preconditioner Type", "None");
+      auto& amesos2 = solver_list->sublist("Linear Solver Types").sublist("Amesos2");
+      amesos2.set<std::string>("Solver Type", "KLU2");
+      amesos2.sublist("Amesos2 Settings").sublist("KLU2").set<bool>("IsContiguous", false);
+    }
     {  // Set the rest of the parameters to their default values.
       Teuchos::ParameterList pl;
       setDefaultSolverParameters(pl, solver_tol);
@@ -631,6 +684,17 @@ void ProjectIPtoNodalField<PHAL::AlbanyTraits::Residual, Traits>::preEvaluate(ty
   mgr_->mass_linear_op->linear_op() = mgr_->ovl_graph_factory->createOp();
   mgr_->ip_field                    = Thyra::createMembers(mgr_->ovl_graph_factory->getRangeVectorSpace(), mgr_->ndb_numvecs);
   mgr_->ip_field->assign(0.0);
+
+  auto& chunk_ops = mgr_->mass_linear_op->chunk_ops();
+  chunk_ops.clear();
+  mgr_->ip_chunks.clear();
+  if (mgr_->exact) {
+    for (int k = 0; k < Albany::ExactSum::K; ++k) {
+      chunk_ops.push_back(mgr_->ovl_graph_factory->createOp());
+      mgr_->ip_chunks.push_back(Thyra::createMembers(mgr_->ovl_graph_factory->getRangeVectorSpace(), mgr_->ndb_numvecs));
+      mgr_->ip_chunks.back()->assign(0.0);
+    }
+  }
 }
 
 template <typename Traits>
@@ -659,6 +723,20 @@ ProjectIPtoNodalField<PHAL::AlbanyTraits::Residual, Traits>::fillRHS(const typen
 
   Teuchos::RCP<Thyra_VectorSpace const> ip_field_space      = mgr_->ip_field->col(0)->space();
   auto                                  ip_field_vs_indexer = Albany::createGlobalLocalIndexer(ip_field_space);
+
+  // With reproducible assembly, split each contribution into the chunk
+  // vectors instead (see ProjectIPtoNodalFieldManager::exact).
+  Teuchos::Array<Teuchos::ArrayRCP<Teuchos::ArrayRCP<ST>>> chunk_views;
+  for (auto const& chunk : mgr_->ip_chunks) chunk_views.push_back(Albany::getNonconstLocalData(chunk));
+  auto const add = [&](int const col, LO const row, ST const value) {
+    if (chunk_views.empty()) {
+      ip_field_nonconstView[col][row] += value;
+      return;
+    }
+    double c[Albany::ExactSum::K];
+    Albany::ExactSum::split(value, c);
+    for (int k = 0; k < Albany::ExactSum::K; ++k) chunk_views[k][col][row] += c[k];
+  };
   for (int field = 0; field < num_fields; ++field) {
     int node_var_offset, node_var_ndofs;
     node_data->getNDofsAndOffset(nodal_field_names_[field], node_var_offset, node_var_ndofs);
@@ -669,16 +747,16 @@ ProjectIPtoNodalField<PHAL::AlbanyTraits::Residual, Traits>::fillRHS(const typen
         const LO local_row  = ip_field_vs_indexer->getLocalElement(global_row);
         for (std::size_t qp = 0; qp < num_pts_; ++qp) {
           switch (ip_field_layouts_[field]) {
-            case EFieldLayout::scalar: ip_field_nonconstView[node_var_offset][local_row] += ip_fields_[field](cell, qp) * wbf(cell, node, qp); break;
+            case EFieldLayout::scalar: add(node_var_offset, local_row, ip_fields_[field](cell, qp) * wbf(cell, node, qp)); break;
             case EFieldLayout::vector:
               for (std::size_t i = 0; i < num_dims_; ++i) {
-                ip_field_nonconstView[node_var_offset + i][local_row] += (ip_fields_[field](cell, qp, i) * wbf(cell, node, qp));
+                add(node_var_offset + i, local_row, ip_fields_[field](cell, qp, i) * wbf(cell, node, qp));
               }
               break;
             case EFieldLayout::tensor:
               for (std::size_t i = 0; i < num_dims_; ++i) {
                 for (std::size_t j = 0; j < num_dims_; ++j) {
-                  ip_field_nonconstView[node_var_offset + j * num_dims_ + i][local_row] += (ip_fields_[field](cell, qp, i, j) * wbf(cell, node, qp));
+                  add(node_var_offset + j * num_dims_ + i, local_row, ip_fields_[field](cell, qp, i, j) * wbf(cell, node, qp));
                 }
               }
               break;
@@ -704,6 +782,7 @@ void
 ProjectIPtoNodalField<PHAL::AlbanyTraits::Residual, Traits>::evaluateFields(typename Traits::EvalData workset)
 {
   Albany::resumeFill(mgr_->mass_linear_op->linear_op());
+  for (auto const& chunk : mgr_->mass_linear_op->chunk_ops()) Albany::resumeFill(chunk);
   if (Teuchos::nonnull(quad_mgr_)) {
     quad_mgr_->evaluateBasis(coords_verts_);
     mgr_->mass_linear_op->fill(workset, quad_mgr_->bf_const(), quad_mgr_->wbf_const());
@@ -778,6 +857,27 @@ void ProjectIPtoNodalField<PHAL::AlbanyTraits::Residual, Traits>::postEvaluate(t
     // resumeFill and fillComplete before/after combine are critical!!
     Albany::resumeFill(mm);
     cas_manager->combine(mm_ovl, mm, Albany::CombineMode::ADD);
+    if (mgr_->exact) {
+      // Combine each chunk matrix into an owned one on the same graph, then
+      // round the chunk sums of every entry into mm.
+      int const                                  K = Albany::ExactSum::K;
+      Teuchos::Array<Teuchos::RCP<Thyra_LinearOp>> owned;
+      Teuchos::Array<Albany::DeviceLocalMatrix<ST>> chunks;
+      for (int k = 0; k < K; ++k) {
+        owned.push_back(mm_graph_factory->createOp());
+        Albany::resumeFill(owned[k]);
+        cas_manager->combine(mgr_->mass_linear_op->chunk_ops()[k], owned[k], Albany::CombineMode::ADD);
+        chunks.push_back(Albany::getNonconstDeviceData(owned[k]));
+      }
+      auto       mm_local = Albany::getNonconstDeviceData(mm);
+      auto const nnz      = mm_local.values.extent(0);
+      double     S[Albany::ExactSum::K];
+      for (std::size_t i = 0; i < nnz; ++i) {
+        for (int k = 0; k < K; ++k) S[k] = chunks[k].values(i);
+        mm_local.values(i) = Albany::ExactSum::combine(S);
+      }
+      mgr_->mass_linear_op->chunk_ops().clear();
+    }
     Albany::fillComplete(mm);
     // We don't need the assemble form of the mass matrix any longer.
     mgr_->mass_linear_op->linear_op() = mm;
@@ -808,7 +908,21 @@ void ProjectIPtoNodalField<PHAL::AlbanyTraits::Residual, Traits>::postEvaluate(t
           ++diag_count;
         }
       }
-      ST const diag_scale = (diag_count > 0) ? diag_sum / diag_count : 1.0;
+      ST diag_scale = (diag_count > 0) ? diag_sum / diag_count : 1.0;
+      if (mgr_->exact) {
+        // Average over all rows with an order-independent sum, as in
+        // Application::fixOrphanNodesForElementDeath.
+        std::vector<double> diags;
+        for (LO i = 0; i < num_rows; ++i) {
+          if (diag_data[i] > 0.0) diags.push_back(diag_data[i]);
+        }
+        auto const      comm        = Albany::getComm(mm->range());
+        long long const local_count = static_cast<long long>(diags.size());
+        long long       total_count = 0;
+        Teuchos::reduceAll<int, long long>(*comm, Teuchos::REDUCE_SUM, 1, &local_count, &total_count);
+        double const total = Albany::ExactSum::sumAll(*comm, Teuchos::ArrayView<double const>(diags.data(), diags.size()));
+        diag_scale         = (total_count > 0) ? total / static_cast<double>(total_count) : 1.0;
+      }
 
       // Read the column layout of each orphan row while the matrix is
       // fill-complete, then patch the diagonals under resumeFill.
@@ -845,6 +959,25 @@ void ProjectIPtoNodalField<PHAL::AlbanyTraits::Residual, Traits>::postEvaluate(t
     // IKT, not to self: we are going from overlap space to owned space -> use
     // combine method Arguments of combine are (src, tgt)
     cas_manager->combine(mgr_->ip_field, ipf, Albany::CombineMode::ADD);
+    if (mgr_->exact) {
+      int const                                                K = Albany::ExactSum::K;
+      Teuchos::Array<Teuchos::ArrayRCP<Teuchos::ArrayRCP<ST const>>> chunks;
+      for (int k = 0; k < K; ++k) {
+        auto owned = Thyra::createMembers(mm->range(), Albany::getNumVectors(mgr_->ip_field));
+        owned->assign(0.0);
+        cas_manager->combine(mgr_->ip_chunks[k], owned, Albany::CombineMode::ADD);
+        chunks.push_back(Albany::getLocalData(owned.getConst()));
+      }
+      auto   ipf_data = Albany::getNonconstLocalData(ipf);
+      double S[Albany::ExactSum::K];
+      for (int col = 0; col < ipf_data.size(); ++col) {
+        for (int row = 0; row < ipf_data[col].size(); ++row) {
+          for (int k = 0; k < K; ++k) S[k] = chunks[k][col][row];
+          ipf_data[col][row] = Albany::ExactSum::combine(S);
+        }
+      }
+      mgr_->ip_chunks.clear();
+    }
     // Don't need the assemble form of the ip_field either.
     mgr_->ip_field = ipf;
   }
@@ -868,6 +1001,23 @@ void ProjectIPtoNodalField<PHAL::AlbanyTraits::Residual, Traits>::postEvaluate(t
       b_is_zero = false;
       break;
     }
+  if (mgr_->exact) {
+    // A norm of tiny entries can underflow to zero on one partition and not on
+    // another; test the entries themselves.
+    int        local_nonzero = 0;
+    auto const b_data        = Albany::getLocalData(b.getConst());
+    for (int col = 0; col < b_data.size() && local_nonzero == 0; ++col) {
+      for (auto const v : b_data[col]) {
+        if (v != 0.0) {
+          local_nonzero = 1;
+          break;
+        }
+      }
+    }
+    int any_nonzero = 0;
+    Teuchos::reduceAll<int, int>(*Albany::getComm(b->range()), Teuchos::REDUCE_MAX, 1, &local_nonzero, &any_nonzero);
+    b_is_zero = (any_nonzero == 0);
+  }
   if (b_is_zero) return;
 
   Thyra::SolveStatus<ST> solveStatus = Thyra::solve(*nsA, Thyra::NOTRANS, *b, x.ptr());

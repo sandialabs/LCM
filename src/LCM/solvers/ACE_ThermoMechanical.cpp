@@ -9,6 +9,9 @@
 // and apply the appropriate Neumann conditions to them.
 
 #include "ACE_ThermoMechanical.hpp"
+
+#include <sstream>
+#include <stdexcept>
 #include <stk_mesh/base/FieldData.hpp>
 #include <stk_mesh/base/EntityValues.hpp>
 
@@ -1162,7 +1165,13 @@ ACEThermoMechanical::ThermoMechanicalLoopDynamics() const
         *fos_ << "ERROR: Cannot reduce step. Stopping execution.\n";
         *fos_ << "INFO: Requested step    :" << reduced_step << '\n';
         *fos_ << "INFO: Minimum time step :" << min_time_step_ << '\n';
-        return;
+        // A failure, not a normal end: throw so that Albany exits with a
+        // nonzero status. The step-size decision is the same on every rank
+        // (failed_ is reduced over all of them), so all ranks throw together.
+        std::ostringstream msg;
+        msg << "Cannot reduce the time step below the minimum time step (" << min_time_step_ << ") after a failed step at time "
+            << current_time << ". Stopping execution.";
+        throw std::runtime_error(msg.str());
       }
 
       if (reduced_step > min_time_step_) {

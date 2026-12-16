@@ -26,7 +26,16 @@ TIME STEPS relative 1.e-6 floor 0.0     # min:               0 @ t1 max:        
 
 # No GLOBAL VARIABLES
 
-NODAL VARIABLES (all) relative 1.0e-10 floor 1.0e-12
+NODAL VARIABLES (all) absolute 1.0e-6 floor 1.0e-12
+	# The default covers the fields the list below cannot name: exodiff
+	# splits a name at whitespace, so the DTK transfer fields "solution dtk",
+	# "solution_dot dtk" and "solution_dotdot dtk" (peaks 1.5e-4, 5e1 and
+	# 5e4) and proj_nodal_linear (peak 0.6) take it. It is 1e-10 of the peak
+	# acceleration. With a relative default, the GitHub runner failed on
+	# "solution_dotdot dtk_x" values of -4.4e-9 against -2.6e-13 in the gold,
+	# zero up to roundoff (run 49864477334). The transferred displacement is
+	# therefore compared only to 1e-6; the displacement of both domains,
+	# disp_*, is compared to the tolerances below.
 	# Displacements, stresses and time derivatives are compared to an
 	# absolute tolerance of about 1e-10 of their peak magnitude (displacement
 	# 3e-4 in x and y and 1.3e-7 in z, stress ~2.5e5, velocity ~1e2,

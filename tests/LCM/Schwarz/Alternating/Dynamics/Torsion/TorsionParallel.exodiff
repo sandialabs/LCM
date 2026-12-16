@@ -27,14 +27,20 @@ TIME STEPS relative 1.e-6 floor 0.0     # min:               0 @ t1 max:        
 # No GLOBAL VARIABLES
 
 NODAL VARIABLES (all) relative 1.0e-10 floor 1.0e-12
-	# Stresses and time derivatives are compared to an absolute tolerance of
-	# about 1e-10 of their peak magnitude (stress ~2.5e5, velocity ~1e2,
-	# acceleration ~1e5). A relative test fails across compilers and CPUs on
-	# values that are zero up to roundoff. The residual after convergence is
-	# roundoff noise and is not compared.
+	# Displacements, stresses and time derivatives are compared to an
+	# absolute tolerance of about 1e-10 of their peak magnitude (displacement
+	# 3e-4 in x and y and 1.3e-7 in z, stress ~2.5e5, velocity ~1e2,
+	# acceleration ~1e5). A relative test fails across compilers, CPUs and
+	# Trilinos versions on values that are zero up to roundoff: with Trilinos
+	# develop 37242dccf92 on sirius, displacements of 1e-11 differed by 2e-21
+	# and 6e-21. The residual after convergence is roundoff noise and is not
+	# compared.
 	!resid_x
 	!resid_y
 	!resid_z
+	disp_x absolute 3.0e-14
+	disp_y absolute 3.0e-14
+	disp_z absolute 1.0e-17
 	proj_nodal_Cauchy_Stress_1_1 absolute 2.0e-5
 	proj_nodal_Cauchy_Stress_2_1 absolute 2.0e-5
 	proj_nodal_Cauchy_Stress_3_1 absolute 2.0e-5

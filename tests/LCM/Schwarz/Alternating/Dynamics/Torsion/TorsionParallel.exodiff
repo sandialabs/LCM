@@ -57,7 +57,12 @@ NODAL VARIABLES (all) relative 1.0e-10 floor 1.0e-12
 	solution_dotdot_y absolute 1.0e-5
 	solution_dotdot_z absolute 1.0e-5
 
-ELEMENT VARIABLES relative 1.0e-10 floor 1.0e-12
+# The only element variable is Cauchy_Stress at the integration points
+# (peak ~2.2e5), compared to the absolute tolerance of the projected nodal
+# stresses for the same reason: on the GitHub runner (Ubuntu, GCC 15)
+# components of 6e-2 to 0.6 that are zero up to roundoff differed from the
+# gold by 1e-9 to 6e-9, relative 3e-9 to 5e-8.
+ELEMENT VARIABLES absolute 2.0e-5
 
 
 

@@ -7,7 +7,8 @@ bookkeeping.
 
 Usage: cap_verify.py <exo-file> <path>
   path in {hydrostatic, confined, triaxial, confined_fd, triaxial_fd,
-           permafrost_thaw, permafrost_f05, death_tension,
+           permafrost_thaw, permafrost_f05, permafrost_temperature,
+           permafrost_temperature_field, death_tension,
            death_backstress, death_crush, death_eqps, death_displacement,
            death_distortion}
 Exit code 0 on PASS.
@@ -466,6 +467,23 @@ def main():
     elif path == 'permafrost_f05':
         eps = lambda t: np.diag([-0.04 * t, 0.0, 0.0])
         f_of_t = lambda t: 0.5
+    elif path in ('permafrost_temperature', 'permafrost_temperature_field'):
+        # materials_permafrost_temperature*.yaml: constant S = 0.9, Xu 2016
+        # exponents, reference undercooling 1.3 K. The table deck warms
+        # from 10.3 to -0.6 K (end-clamped piecewise-linear, as the
+        # kernel's interpolate_table); the field deck holds T_f - T =
+        # 273.45 - 263.15 K. The strain is half that of permafrost_thaw:
+        # at -0.04 t and S = 0.9 the path is ill-conditioned with or
+        # without the temperature dependence (a relative perturbation of
+        # 1e-12 of the strain changes sigma_xx by up to 16 percent), at
+        # -0.02 t that perturbation changes it by 1.5e-12.
+        eps = lambda t: np.diag([-0.02 * t, 0.0, 0.0])
+        f_of_t = lambda t: 0.9
+        if path == 'permafrost_temperature':
+            dT_of_t = lambda t: float(np.interp(t, [0.0, 0.8, 1.0], [10.3, 0.3, -0.6]))
+        else:
+            dT_of_t = lambda t: 273.45 - 263.15
+        temperature = dict(dT_of_t=dT_of_t, dT_ref=1.3, m=0.467, m_E=0.587)
     elif path in ('confined_softening', 'permafrost_softening'):
         # Confined compression with cohesion softening: the back stress
         # saturates early on this path (the death_backstress case trips at
@@ -493,6 +511,10 @@ def main():
                                     SOFT_END, SALEM_SHARED, soften=soften)
     elif path == 'confined_softening':
         hist = ref.drive(eps, nsteps, p, soften=soften)
+    elif path.startswith('permafrost_temperature'):
+        hist = ref.drive_permafrost(eps, f_of_t, nsteps, ref.SALEM_END,
+                                    ref.THAWED_TEST_END, ref.THAWED_TEST_SHARED,
+                                    temperature=temperature)
     elif path.startswith('permafrost_'):
         hist = ref.drive_permafrost(eps, f_of_t, nsteps, ref.SALEM_END,
                                     ref.THAWED_TEST_END, ref.THAWED_TEST_SHARED)
@@ -542,12 +564,29 @@ def main():
         # mechanism: it must have left 1 and not merely sat there.
         _, var = exo_open(exo)
         coh = var('Coherence')
-        o_coh = np.array([h[-1] for h in hist])
+        # Coherence index: 6 in the drive_permafrost history, 4 in drive.
+        i_coh = 6 if path.startswith('permafrost_') else 4
+        o_coh = np.array([h[i_coh] for h in hist])
         check('coherence', coh, o_coh, 1.0, TOL)
         # Past the logistic midpoint (residual + half the range = 0.65).
         engaged = o_coh.min() < 0.6
         print(f'  coherence range          {o_coh.min():.4f} .. {o_coh.max():.4f}  '
               f'[{"ok" if engaged else "FAIL: softening never engaged"}]')
+        ok &= engaged
+
+    if path.startswith('permafrost_temperature'):
+        # The bond variable b = phi_ice g(T) itself, and proof that the
+        # cases reach the regimes they exist for: b > 2 (colder than the
+        # reference), and for the warming deck b = 0 at the end (above
+        # T_f, the Macaulay branch).
+        _, var = exo_open(exo)
+        o_b = np.array([h[7] for h in hist])
+        check('bond variable', var('Bond_Variable'), o_b, max(o_b.max(), 1.0), TOL)
+        engaged = o_b.max() > 2.0
+        if path == 'permafrost_temperature':
+            engaged &= o_b[-1] == 0.0
+        print(f'  bond variable range      {o_b.min():.4f} .. {o_b.max():.4f}  '
+              f'[{"ok" if engaged else "FAIL: regime not reached"}]')
         ok &= engaged
 
     if path == 'hydrostatic':

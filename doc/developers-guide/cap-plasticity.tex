@@ -1304,13 +1304,115 @@ re-expressed through the current stiffness when the moduli change
 In the finite-deformation path the thermal stretch is removed from
 $\Fdef$ before the mechanical response is evaluated.
 
+\paragraph{Temperature dependence.}
+At full ice saturation and fixed porosity the strength and the
+stiffness of frozen sand still increase as the temperature decreases:
+in the triaxial series of Xu, Wu and Qi (2016) the peak deviatoric
+stress at a confinement of $10^{6}$~Pa rises by a factor of 2.6 and
+the elastic modulus by a factor of 3.7 between $-1$ and
+$-10\,^{\circ}\mathrm{C}$. Parameters that depend on
+$\phi_{\mathrm{ice}}$ alone cannot represent either series: the
+porosity is fixed and $S \ge 0.998$ at every temperature of the
+series, so $\phi_{\mathrm{ice}}$ changes by at most $2 \times
+10^{-3}$. With
+\texttt{Temperature Dependence: true} the kernel therefore adds a
+dependence on the undercooling
+\begin{equation}
+  \Delta T \;=\; T_{\mathrm f} - T,
+\end{equation}
+where $T_{\mathrm f}$ is the temperature at which the first ice
+forms, $T_{\mathrm m} + T_{\mathrm{shift}}$ in the ACE freezing
+curve, with $T_{\mathrm m}$ the melting temperature of the pore
+water and $T_{\mathrm{shift}}$ the texture offset. Two factors are
+defined,
+\begin{equation}
+  g \;=\; \left( \frac{\langle \Delta T \rangle}{\Delta T_{\mathrm{ref}}}
+      \right)^{m},
+  \qquad
+  g_E \;=\; \left( \frac{\langle \Delta T \rangle}{\Delta T_{\mathrm{ref}}}
+      \right)^{m_E},
+  \qquad
+  \langle x \rangle = \max(x, 0),
+  \label{eq:tempfactor}
+\end{equation}
+where $\Delta T_{\mathrm{ref}}$ is the undercooling at which the
+frozen end member was calibrated (\texttt{Reference Undercooling}),
+so that $g = g_E = 1$ there, and $m$ and $m_E$ are the
+\texttt{Temperature Exponent} and the \texttt{Modulus Temperature
+Exponent}. The bracket puts the origin of both factors at
+$T_{\mathrm f}$. The cohesive group follows the bond variable
+\begin{equation}
+  b \;=\; \phi_{\mathrm{ice}}\, g
+\end{equation}
+in place of $\phi_{\mathrm{ice}}$ in Eq.~\eqref{eq:satmap}, and the
+frozen moduli are multiplied by $g_E$ before the geometric
+interpolation:
+\begin{equation}
+  \begin{aligned}
+    y &= (1-b)\,y_{\mathrm t} + b\,y_{\mathrm f}
+      && \text{for } y \in \{A,\,C,\,N,\,c^\alpha\},
+    \\
+    y &= \max\!\left( y_{\mathrm t}^{\,1-\phi_{\mathrm{ice}}}\,
+      (g_E\, y_{\mathrm f})^{\phi_{\mathrm{ice}}},\; y_{\mathrm t} \right)
+      && \text{for } y \in \{K,\,G\}.
+  \end{aligned}
+  \label{eq:tempmap}
+\end{equation}
+The crush group $\{\kappa_0, W, D_1\}$ and the friction and shape
+parameters are unchanged, and so is the evaluation of the crush curve
+in Eq.~\eqref{eq:icefraction}, which uses $S$ without the factors.
+The thawed values are a lower bound: $b \ge 0$, and the modulus rule
+is bounded below explicitly, which binds where $g_E < y_{\mathrm
+t}/y_{\mathrm f}$, that is, within a fraction of a kelvin of
+$T_{\mathrm f}$. With the dependence off, $b = \phi_{\mathrm{ice}}$,
+$g_E = 1$, and Eq.~\eqref{eq:tempmap} reduces to
+Eq.~\eqref{eq:satmap}.
+
+The two rules differ in form for a reason. For the cohesive group the
+calibration fits the peak strength, of which the frozen excess
+$y_{\mathrm f} - y_{\mathrm t}$ is almost all; scaling that excess by
+$g$ is the power law in the undercooling fitted to the strength
+series. For the moduli the calibration fits
+$E(T) = E(T_{\mathrm{ref}})\, g_E(T)$, and at
+$\phi_{\mathrm{ice}} = 1$ Eq.~\eqref{eq:tempmap} gives exactly
+$y = g_E\, y_{\mathrm f}$. Substituting $b_E = \phi_{\mathrm{ice}}
+g_E$ for $\phi_{\mathrm{ice}}$ in the exponent of the geometric rule
+would instead give $y_{\mathrm f}\,(y_{\mathrm f}/y_{\mathrm
+t})^{g_E - 1}$, a factor of 23 rather than 3.7 at
+$-10\,^{\circ}\mathrm{C}$ for $y_{\mathrm f}/y_{\mathrm t} = 3$.
+The fitted exponents, with the origin at $T_{\mathrm f}$, are
+$m = 0.467$ (Xu 2016, root-mean-square error 2.1\% in $\ln q$) and
+$m = 0.275$ to $0.307$ (Pham et al.\ 2022), and $m_E = 0.587$ (Xu
+2016, 8.8\%). They hold at the laboratory strain rate of
+$1.67 \times 10^{-4}$~s$^{-1}$; the rate dependence is a separate
+extension (see the end of this section).
+
+The undercooling comes from one of four sources, in this order of
+precedence: the \texttt{ACE\_Undercooling} field written by the ACE
+thermal problem (\texttt{Have ACE Undercooling: true}), computed with
+the same $T_{\mathrm m}$ (a function of the salinity and the
+pressure) and $T_{\mathrm{shift}}$ as the freezing curve that sets
+$S$; the \texttt{Temperature} field with a constant
+\texttt{Freezing Temperature}; a time table (\texttt{Undercooling
+Time Values} / \texttt{Undercooling Values}); or the constant
+\texttt{Undercooling}. As with $S$, the undercooling of the previous
+converged step is kept as the state \texttt{Undercooling\_State}, and
+the integrator ramps $b$ and $g_E$ across its substeps. For the field
+sources that state starts at \texttt{Initial Undercooling}, by default
+$\Delta T_{\mathrm{ref}}$. The factor $g$ is continuous at $\Delta T
+= 0$ and, for $m < 1$, has an unbounded slope there. At that point
+the ACE freezing curve gives $S = 10^{-3}/v$, with $v$ the texture
+exponent, so $b = \phi_{\mathrm{ice}}\, g$ is continuous and the
+steep part of $g$ is multiplied by a saturation of that order.
+
 \paragraph{Elasticity and ice saturation.}
 \texttt{J2Erosion} scales the Young's modulus with ice saturation at
 fixed Poisson's ratio, which scales $K$ and $G$ together. The
 underlying mechanism is sound --- permafrost stiffness is governed by
 what fills the pores and whether it bonds the grains, so the moduli
 are properly functions of the ice content, here $\phi_{\mathrm{ice}}$
-(temperature acts only through the freezing curve) --- but the partition between the elastic constants
+(temperature acts through the freezing curve, and with the
+temperature dependence above also through $g_E$) --- but the partition between the elastic constants
 must differ. The thaw transition replaces pore ice
 ($G \approx 3.5 \times 10^{9}$~Pa, $K \approx 9 \times 10^{9}$~Pa)
 with pore water ($G = 0$, $K \approx 2.2 \times 10^{9}$~Pa) inside a
@@ -1547,6 +1649,24 @@ Input name & Default & Meaning \\
   time-table source for $S$ \\
 \texttt{Ice Saturation} & 1.0 & constant source for $S$ \\
 \midrule
+\texttt{Temperature Dependence} & false &
+  factors $g$, $g_E$ of Eq.~\eqref{eq:tempfactor} \\
+\texttt{Reference Undercooling} & \emph{required}\textsuperscript{a} &
+  $\Delta T_{\mathrm{ref}}$, K \\
+\texttt{Temperature Exponent} & \emph{required}\textsuperscript{a} &
+  $m$, cohesive group \\
+\texttt{Modulus Temperature Exponent} & \emph{required}\textsuperscript{a} &
+  $m_E$, moduli \\
+\texttt{Have ACE Undercooling} & false &
+  read $\Delta T$ from the coupled thermal field \\
+\texttt{Freezing Temperature} & --- &
+  $T_{\mathrm f}$, K; $\Delta T$ from the \texttt{Temperature} field \\
+\texttt{Undercooling Time Values}/\texttt{Values} & --- &
+  time-table source for $\Delta T$ \\
+\texttt{Undercooling} & --- & constant source for $\Delta T$ \\
+\texttt{Initial Undercooling} & $\Delta T_{\mathrm{ref}}$ &
+  initial state for the field sources \\
+\midrule
 \texttt{Tension Indicator Threshold}    & 0 (off) & see failure criteria \\
 \texttt{Backstress Indicator Threshold} & 0 (off) & '' \\
 \texttt{Crush Indicator Threshold}      & 0 (off) & '' \\
@@ -1588,11 +1708,15 @@ Input name & Default & Meaning \\
 \bottomrule
 \end{tabular}
 \end{center}
+\textsuperscript{a}~When \texttt{Temperature Dependence} is true,
+together with one source of $\Delta T$.
 
 Per-criterion indicator fields, the failure bookkeeping states, the
-standard cap states, and the ice volume fraction
+standard cap states, the ice volume fraction
 (\texttt{Output Ice Volume Fraction}, the field
-\texttt{Ice\_Volume\_Fraction}) are available for Exodus output
+\texttt{Ice\_Volume\_Fraction}) and the bond variable
+(\texttt{Output Bond Variable}, the field \texttt{Bond\_Variable})
+are available for Exodus output
 through the usual \texttt{Output ...} flags.
 
 \paragraph{Calibration.}
@@ -1621,7 +1745,12 @@ $\phi_{\mathrm{ice}}$, the parameter ramping, and the failure
 indicators. Trajectory tests: equivalence with \texttt{Cap} at
 $S = 1$, Eq.~\eqref{eq:satmap} in full at constant $S = 0.5$ (the $\nu$ cap active),
 and thaw under load ($S: 1 \to 0.3$ during confined compression) all
-match at machine precision. The porosity-profile test drives the two
+match at machine precision. Two tests verify the temperature
+dependence at $S = 0.9$: one warms the material under load from
+$\Delta T = 10.3$ to $-0.6$~K, which passes through the thawed lower
+bound of $K$ and the Macaulay branch, and one takes $\Delta T =
+10.3$~K from a constant \texttt{Temperature} field and a
+\texttt{Freezing Temperature}. The porosity-profile test drives the two
 Gauss-point depth groups of a single element as independent material
 points against two reference runs. Five per-mode death tests verify
 each failure criterion: the indicator series match the reference at

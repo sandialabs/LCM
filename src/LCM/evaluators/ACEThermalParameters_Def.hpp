@@ -26,6 +26,7 @@ ACEThermalParameters<EvalT, Traits>::ACEThermalParameters(Teuchos::ParameterList
       bluff_salinity_(p.get<std::string>("ACE_Bluff_Salinity QP Variable Name"), dl->qp_scalar),
       bluff_salinity_read_(p.get<std::string>("ACE_Bluff_SalinityRead QP Variable Name"), dl->qp_scalar),
       ice_saturation_(p.get<std::string>("ACE_Ice_Saturation QP Variable Name"), dl->qp_scalar),
+      undercooling_(p.get<std::string>("ACE_Undercooling QP Variable Name"), dl->qp_scalar),
       freezing_curve_(p.get<std::string>("ACE_Freezing_Curve QP Variable Name"), dl->qp_scalar),
       density_(p.get<std::string>("ACE_Density QP Variable Name"), dl->qp_scalar),
       heat_capacity_(p.get<std::string>("ACE_Heat_Capacity QP Variable Name"), dl->qp_scalar),
@@ -76,6 +77,7 @@ ACEThermalParameters<EvalT, Traits>::ACEThermalParameters(Teuchos::ParameterList
   this->addEvaluatedField(thermal_inertia_);
   this->addEvaluatedField(bluff_salinity_);
   this->addEvaluatedField(ice_saturation_);
+  this->addEvaluatedField(undercooling_);
   this->addEvaluatedField(freezing_curve_);
   this->addEvaluatedField(density_);
   this->addEvaluatedField(heat_capacity_);
@@ -97,6 +99,7 @@ ACEThermalParameters<EvalT, Traits>::postRegistrationSetup(typename Traits::Setu
   this->utils.setFieldData(bluff_salinity_, fm);
   this->utils.setFieldData(bluff_salinity_read_, fm);
   this->utils.setFieldData(ice_saturation_, fm);
+  this->utils.setFieldData(undercooling_, fm);
   this->utils.setFieldData(freezing_curve_, fm);
   this->utils.setFieldData(density_, fm);
   this->utils.setFieldData(heat_capacity_, fm);
@@ -313,6 +316,13 @@ ACEThermalParameters<EvalT, Traits>::evaluateFields(typename Traits::EvalData wo
       RealType const B = 10.0;
 
       Tdiff = Tcurr - (Tmelt + Tshift);
+
+      // Undercooling below the temperature of first ice, T_f = Tmelt +
+      // Tshift: the variable of the temperature dependence of the
+      // Permafrost cap model. It is stored before the overflow safeguard
+      // below, which modifies the temperature used by the freezing curve
+      // only.
+      undercooling_(cell, qp) = -Tdiff;
 
       // IKT 7/11/2025: Please see ace_thermal_param_upper_bound_to_prevent_nans.pdf in
       // the arctic_coastal_erosion repo for a derivation showing that with the current freezing curve

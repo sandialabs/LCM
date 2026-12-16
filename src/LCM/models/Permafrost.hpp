@@ -58,6 +58,7 @@ struct PermafrostKernel : public ParallelKernel<EvalT, Traits>
   ConstScalarField J_;
   ConstScalarField ice_saturation_;
   ConstScalarField temperature_;
+  ConstScalarField ace_undercooling_;
 
   ConstScalarField displacement_;
 
@@ -65,6 +66,7 @@ struct PermafrostKernel : public ParallelKernel<EvalT, Traits>
   ScalarField stress_;
   ScalarField Fp_;
   ScalarField ice_sat_state_;
+  ScalarField undercooling_state_;
   ScalarField backStress_;
   ScalarField capParameter_;
   ScalarField eqps_;
@@ -90,6 +92,9 @@ struct PermafrostKernel : public ParallelKernel<EvalT, Traits>
   // elasticity interpolation. Output-only diagnostic; the value used is
   // recomputed every fill from (S, kappa_old, porosity).
   ScalarField ice_volume_fraction_;
+  // The bond variable b = phi_ice g(T) of the cohesive group; equal to
+  // phi_ice when the temperature dependence is off. Output-only.
+  ScalarField bond_variable_;
   ScalarField failed_;
   ScalarField dead_;
 
@@ -117,6 +122,7 @@ struct PermafrostKernel : public ParallelKernel<EvalT, Traits>
   Albany::MDArray eqps_old_;
   Albany::MDArray volPlasticStrain_old_;
   Albany::MDArray ice_sat_state_old_;
+  Albany::MDArray undercooling_state_old_;
   Albany::MDArray coherence_old_;
   Albany::MDArray damage_strain_old_;
 
@@ -191,6 +197,25 @@ struct PermafrostKernel : public ParallelKernel<EvalT, Traits>
   Teuchos::Array<RealType> ice_sat_times_;
   Teuchos::Array<RealType> ice_sat_values_;
   RealType                 ice_sat_constant_;
+
+  // Temperature dependence of the cohesive group and the moduli (see the
+  // file banner of Permafrost_Def.hpp). The variable is the undercooling
+  // dT = T_f - T below the temperature of first ice T_f; the factors are
+  // g = (<dT> / dT_ref)^m on A, C, N, c^alpha and g_E = (<dT> /
+  // dT_ref)^m_E on the frozen moduli. Off by default; when on, dT_ref, m
+  // and m_E are required. The undercooling source is the ACE field, the
+  // Temperature field with a deck freezing temperature, a time table, or
+  // a constant, in that order of precedence.
+  bool                     temperature_dependence_{false};
+  RealType                 reference_undercooling_{0.0};
+  RealType                 temperature_exponent_{0.0};
+  RealType                 modulus_temperature_exponent_{0.0};
+  bool                     have_undercooling_field_{false};
+  bool                     undercooling_from_temperature_{false};
+  RealType                 freezing_temperature_{0.0};
+  Teuchos::Array<RealType> undercooling_times_;
+  Teuchos::Array<RealType> undercooling_values_;
+  RealType                 undercooling_constant_{0.0};
 
   // ACE environment: depth profiles of porosity (overrides the
   // crushable volume W) and peat (raises the eqps limit), sea level

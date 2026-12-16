@@ -31,6 +31,25 @@
 // With n = n_ref and no compaction, phi_ice = S and the map reduces to the
 // pre-2026-08 saturation map exactly.
 //
+// Temperature dependence (Temperature Dependence: true; off by default).
+// The variable is the undercooling dT = T_f - T below the temperature of
+// first ice T_f, with the factors
+//   g   = (<dT> / dT_ref)^m      on the cohesive group: the bond
+//                                variable b = phi_ice g replaces phi_ice
+//                                for A, C, N, calpha
+//   g_E = (<dT> / dT_ref)^m_E    on the frozen moduli: ln K = (1 -
+//                                phi_ice) ln K_t + phi_ice ln(K_f g_E),
+//                                and the same for G
+// where <x> = max(x, 0), dT_ref is the Reference Undercooling of the
+// frozen calibration (g = 1 there), and m, m_E are the Temperature
+// Exponent and Modulus Temperature Exponent; all three are required.
+// The crush group stays on S. The thawed values are a lower bound. The
+// undercooling comes from the ACE_Undercooling field written by the ACE
+// thermal problem (Have ACE Undercooling: true), from the Temperature
+// field and a deck Freezing Temperature, from a time table (Undercooling
+// Time Values / Undercooling Values), or from the constant Undercooling,
+// in that order of precedence; it is ramped across the step like S.
+//
 // Ice saturation comes from the ACE_Ice_Saturation field
 // (Have ACE Ice Saturation: true), from a time table (Ice Saturation
 // Time Values / Ice Saturation Values), or from the constant
@@ -137,6 +156,45 @@ PermafrostKernel<EvalT, Traits>::PermafrostKernel(
     ALBANY_ASSERT(
         ice_sat_times_.size() == ice_sat_values_.size() && ice_sat_times_.size() >= 2,
         "Ice Saturation Time Values / Values must have equal length >= 2");
+  }
+
+  // Temperature dependence. Off by default; when on, the reference
+  // undercooling and both exponents are required, with no defaults, for
+  // the reason Reference Porosity has none: they are properties of the
+  // calibration. isParameter is asked before get because Teuchos inserts
+  // a default when one is supplied.
+  temperature_dependence_ = p->get<bool>("Temperature Dependence", false);
+  if (temperature_dependence_) {
+    for (auto const* key : {"Reference Undercooling", "Temperature Exponent", "Modulus Temperature Exponent"}) {
+      ALBANY_ASSERT(p->isParameter(key), std::string("Permafrost: Temperature Dependence requires ") + key);
+    }
+    reference_undercooling_       = p->get<RealType>("Reference Undercooling");
+    temperature_exponent_         = p->get<RealType>("Temperature Exponent");
+    modulus_temperature_exponent_ = p->get<RealType>("Modulus Temperature Exponent");
+    ALBANY_ASSERT(reference_undercooling_ > 0.0, "Permafrost: Reference Undercooling must be positive");
+    ALBANY_ASSERT(temperature_exponent_ > 0.0, "Permafrost: Temperature Exponent must be positive");
+    ALBANY_ASSERT(modulus_temperature_exponent_ > 0.0, "Permafrost: Modulus Temperature Exponent must be positive");
+
+    // Undercooling source, in order of precedence.
+    have_undercooling_field_ = p->get<bool>("Have ACE Undercooling", false);
+    if (!have_undercooling_field_ && p->isParameter("Freezing Temperature")) {
+      ALBANY_ASSERT(have_temperature_, "Permafrost: Freezing Temperature requires a Temperature field");
+      undercooling_from_temperature_ = true;
+      freezing_temperature_          = p->get<RealType>("Freezing Temperature");
+    }
+    if (p->isParameter("Undercooling Time Values")) {
+      undercooling_times_  = p->get<Teuchos::Array<RealType>>("Undercooling Time Values");
+      undercooling_values_ = p->get<Teuchos::Array<RealType>>("Undercooling Values");
+      ALBANY_ASSERT(
+          undercooling_times_.size() == undercooling_values_.size() && undercooling_times_.size() >= 2,
+          "Permafrost: Undercooling Time Values / Values must have equal length >= 2");
+    }
+    bool const have_source = have_undercooling_field_ || undercooling_from_temperature_ || undercooling_times_.size() > 0 || p->isParameter("Undercooling");
+    ALBANY_ASSERT(
+        have_source,
+        "Permafrost: Temperature Dependence requires an undercooling source: Have ACE Undercooling, Freezing "
+        "Temperature with a Temperature field, Undercooling Time Values and Values, or Undercooling");
+    if (p->isParameter("Undercooling")) undercooling_constant_ = p->get<RealType>("Undercooling");
   }
 
   // Sloan-style adaptive substepping of the explicit integration.
@@ -270,12 +328,14 @@ PermafrostKernel<EvalT, Traits>::PermafrostKernel(
   std::string const strain_indicator_string       = stateName("Strain_Indicator");
   std::string const tilt_angle_string             = stateName("Tilt_Angle");
   std::string const ice_volume_fraction_string   = stateName("Ice_Volume_Fraction");
+  std::string const bond_variable_string         = stateName("Bond_Variable");
 
   // define the dependent fields. Elasticity is computed internally from
   // the end-member (K, G) pairs, so there is no dependence on the
   // Elastic Modulus / Poissons Ratio fields.
   if (have_ice_field_) setDependentField("ACE_Ice_Saturation", dl->qp_scalar);
   if (have_temperature_) setDependentField("Temperature", dl->qp_scalar);
+  if (have_undercooling_field_) setDependentField("ACE_Undercooling", dl->qp_scalar);
   if (maximum_displacement_ > 0.0) setDependentField("Displacement", dl->qp_vector);
 
   if (finite_deformation_) {
@@ -305,6 +365,19 @@ PermafrostKernel<EvalT, Traits>::PermafrostKernel(
   setEvaluatedField("Ice_Saturation_State", dl->qp_scalar);
   addStateVariable("Ice_Saturation_State", dl->qp_scalar, "scalar", f_init, true, false);
 
+  // Undercooling state, the start of the ramp of the temperature factors,
+  // for the same reason. The table and constant sources initialize it at
+  // their first value; the field sources at Initial Undercooling, which
+  // defaults to the reference undercooling (g = 1).
+  if (temperature_dependence_) {
+    RealType dT_init = p->get<RealType>("Initial Undercooling", reference_undercooling_);
+    if (!have_undercooling_field_ && !undercooling_from_temperature_) {
+      dT_init = (undercooling_times_.size() > 0) ? undercooling_values_[0] : undercooling_constant_;
+    }
+    setEvaluatedField("Undercooling_State", dl->qp_scalar);
+    addStateVariable("Undercooling_State", dl->qp_scalar, "scalar", dT_init, true, false);
+  }
+
   // define the evaluated fields
   setEvaluatedField(cauchy_string, dl->qp_tensor);
   setEvaluatedField(backStress_string, dl->qp_tensor);
@@ -323,6 +396,7 @@ PermafrostKernel<EvalT, Traits>::PermafrostKernel(
   setEvaluatedField(strain_indicator_string, dl->qp_scalar);
   setEvaluatedField(tilt_angle_string, dl->qp_scalar);
   setEvaluatedField(ice_volume_fraction_string, dl->qp_scalar);
+  setEvaluatedField(bond_variable_string, dl->qp_scalar);
   setEvaluatedField("failure_modes", dl->qp_scalar);
   setEvaluatedField("failure_state", dl->cell_scalar2);
   setEvaluatedField("cell_death", dl->cell_scalar2);
@@ -361,6 +435,7 @@ PermafrostKernel<EvalT, Traits>::PermafrostKernel(
   addStateVariable(tilt_angle_string, dl->qp_scalar, "scalar", 0.0, false, p->get<bool>("Output Tilt Angle", false));
   addStateVariable(
       ice_volume_fraction_string, dl->qp_scalar, "scalar", 0.0, false, p->get<bool>("Output Ice Volume Fraction", false));
+  addStateVariable(bond_variable_string, dl->qp_scalar, "scalar", 0.0, false, p->get<bool>("Output Bond Variable", false));
   addStateVariable("failure_modes", dl->qp_scalar, "scalar", 0.0, true, p->get<bool>("Output Failure Modes", false));
   addStateVariable("failure_state", dl->cell_scalar2, "scalar", 0.0, false, p->get<bool>("Output Failure State", false));
   addStateVariable("cell_death", dl->cell_scalar2, "scalar", 0.0, false, p->get<bool>("Output Cell Death", false));
@@ -399,10 +474,12 @@ PermafrostKernel<EvalT, Traits>::init(
   std::string strain_indicator_string       = stateName("Strain_Indicator");
   std::string tilt_angle_string             = stateName("Tilt_Angle");
   std::string ice_volume_fraction_string    = stateName("Ice_Volume_Fraction");
+  std::string bond_variable_string          = stateName("Bond_Variable");
 
   // extract dependent MDFields
   if (have_ice_field_) ice_saturation_ = *dep_fields["ACE_Ice_Saturation"];
   if (have_temperature_) temperature_ = *dep_fields["Temperature"];
+  if (have_undercooling_field_) ace_undercooling_ = *dep_fields["ACE_Undercooling"];
   if (maximum_displacement_ > 0.0) displacement_ = *dep_fields["Displacement"];
   if (finite_deformation_) {
     def_grad_ = *dep_fields[F_string];
@@ -421,6 +498,10 @@ PermafrostKernel<EvalT, Traits>::init(
   damage_strain_    = *eval_fields[damage_strain_string];
   if (finite_deformation_) Fp_ = *eval_fields[Fp_string];
   ice_sat_state_ = *eval_fields["Ice_Saturation_State"];
+  if (temperature_dependence_) {
+    undercooling_state_     = *eval_fields["Undercooling_State"];
+    undercooling_state_old_ = (*workset.stateArrayPtr)["Undercooling_State_old"];
+  }
 
   tension_indicator_      = *eval_fields[tension_indicator_string];
   backstress_indicator_   = *eval_fields[backstress_indicator_string];
@@ -431,6 +512,7 @@ PermafrostKernel<EvalT, Traits>::init(
   strain_indicator_       = *eval_fields[strain_indicator_string];
   tilt_angle_             = *eval_fields[tilt_angle_string];
   ice_volume_fraction_    = *eval_fields[ice_volume_fraction_string];
+  bond_variable_          = *eval_fields[bond_variable_string];
   failure_modes_          = *eval_fields["failure_modes"];
   failed_                 = *eval_fields["failure_state"];
   dead_                   = *eval_fields["cell_death"];
@@ -544,6 +626,7 @@ PermafrostKernel<EvalT, Traits>::operator()(int cell, int pt) const
     eqps_(cell, pt)             = eqps_old_(cell, pt);
     volPlasticStrain_(cell, pt) = volPlasticStrain_old_(cell, pt);
     ice_sat_state_(cell, pt)    = ice_sat_state_old_(cell, pt);
+    if (temperature_dependence_) undercooling_state_(cell, pt) = undercooling_state_old_(cell, pt);
     coherence_(cell, pt)        = coherence_old_(cell, pt);
     damage_strain_(cell, pt)    = damage_strain_old_(cell, pt);
 
@@ -556,6 +639,7 @@ PermafrostKernel<EvalT, Traits>::operator()(int cell, int pt) const
     strain_indicator_(cell, pt)       = 0.0;
     tilt_angle_(cell, pt)             = 0.0;
     ice_volume_fraction_(cell, pt)    = 0.0;
+    bond_variable_(cell, pt)          = 0.0;
     // Carry the failure-mode bitmask forward unchanged: a dead cell never
     // trips new bits, but the state must still be written every fill.
     failure_modes_(cell, pt) = failure_modes_old_(cell, pt);
@@ -580,6 +664,36 @@ PermafrostKernel<EvalT, Traits>::operator()(int cell, int pt) const
   // ramp the integrator applies across its substeps.
   ScalarT f_old = ice_sat_state_old_(cell, pt);
   ice_sat_state_(cell, pt) = f_ice;
+
+  // Temperature factors g = (<dT> / dT_ref)^m on the cohesive group and
+  // g_E = (<dT> / dT_ref)^m_E on the frozen moduli, at the previous
+  // converged undercooling (the start of the ramp) and the current one.
+  // The Macaulay bracket <x> = max(x, 0) puts the origin at the
+  // temperature of first ice; the branch on the value avoids pow(0, m)
+  // and its unbounded derivative for m < 1.
+  auto temperature_factor = [&](ScalarT const& dT, RealType const m) {
+    if (dT <= 0.0) return ScalarT(0.0);
+    return ScalarT(std::pow(dT / reference_undercooling_, m));
+  };
+  ScalarT g_old{1.0}, g_new{1.0}, gE_old{1.0}, gE_new{1.0};
+  if (temperature_dependence_) {
+    ScalarT dT;
+    if (have_undercooling_field_) {
+      dT = ace_undercooling_(cell, pt);
+    } else if (undercooling_from_temperature_) {
+      dT = freezing_temperature_ - temperature_(cell, pt);
+    } else if (undercooling_times_.size() > 0) {
+      dT = interpolate_table(undercooling_times_, undercooling_values_, ScalarT(current_time_));
+    } else {
+      dT = undercooling_constant_;
+    }
+    ScalarT const dT_old          = undercooling_state_old_(cell, pt);
+    undercooling_state_(cell, pt) = dT;
+    g_old                         = temperature_factor(dT_old, temperature_exponent_);
+    g_new                         = temperature_factor(dT, temperature_exponent_);
+    gE_old                        = temperature_factor(dT_old, modulus_temperature_exponent_);
+    gE_new                        = temperature_factor(dT, modulus_temperature_exponent_);
+  }
 
   // ACE environment at this integration point: depth profiles and the
   // submersion test. All evaluated on values (the profiles are data).
@@ -646,10 +760,29 @@ PermafrostKernel<EvalT, Traits>::operator()(int cell, int pt) const
   // calibration guidance for the thawed K. The effective Poisson ratio
   // is capped at nu_max, preserving G (the trusted physics) and
   // reducing K.
-  auto map_params = [&](ScalarT const& phi_ice, ScalarT const& f_sat) {
+  //
+  // Temperature dependence (off unless the deck enables it): the
+  // cohesive group follows the bond variable b = phi_ice g(T) in place of
+  // phi_ice, and the frozen moduli are multiplied by g_E(T) before the
+  // geometric interpolation in phi_ice,
+  //
+  //   ln K = (1 - phi_ice) ln K_t + phi_ice ln(K_f g_E),
+  //
+  // so that a fully frozen point follows the power law E proportional to
+  // g_E to which m_E was fitted. Both are bounded below by the thawed
+  // values. With the dependence off, b = phi_ice and g_E = 1.
+  auto modulus = [&](RealType const y_t, RealType const y_f, ScalarT const& phi_ice, ScalarT const& g_E) {
+    if (!temperature_dependence_) {
+      return ScalarT(std::exp((1.0 - phi_ice) * std::log(ScalarT(y_t)) + phi_ice * std::log(ScalarT(y_f))));
+    }
+    if (g_E <= 0.0) return ScalarT(y_t);
+    ScalarT const y = std::exp((1.0 - phi_ice) * std::log(y_t) + phi_ice * (std::log(y_f) + std::log(g_E)));
+    return y < y_t ? ScalarT(y_t) : y;
+  };
+  auto map_params = [&](ScalarT const& b, ScalarT const& phi_ice, ScalarT const& g_E, ScalarT const& f_sat) {
     CapParameters<ScalarT> P;
-    ScalarT Kmod = std::exp((1.0 - phi_ice) * std::log(ScalarT(thawed_.K)) + phi_ice * std::log(ScalarT(frozen_.K)));
-    ScalarT const Gmod = std::exp((1.0 - phi_ice) * std::log(ScalarT(thawed_.G)) + phi_ice * std::log(ScalarT(frozen_.G)));
+    ScalarT Kmod       = modulus(thawed_.K, frozen_.K, phi_ice, g_E);
+    ScalarT const Gmod = modulus(thawed_.G, frozen_.G, phi_ice, g_E);
     ScalarT nu = (3.0 * Kmod - 2.0 * Gmod) / (2.0 * (3.0 * Kmod + Gmod));
     if (nu > nu_max_) {
       nu   = nu_max_;
@@ -657,10 +790,10 @@ PermafrostKernel<EvalT, Traits>::operator()(int cell, int pt) const
     }
     P.lame   = Kmod - 2.0 * Gmod / 3.0;
     P.mu     = Gmod;
-    P.A      = (1.0 - phi_ice) * thawed_.A + phi_ice * frozen_.A;
-    P.C      = (1.0 - phi_ice) * thawed_.C + phi_ice * frozen_.C;
-    P.N      = (1.0 - phi_ice) * thawed_.N + phi_ice * frozen_.N;
-    P.calpha = (1.0 - phi_ice) * thawed_.calpha + phi_ice * frozen_.calpha;
+    P.A      = (1.0 - b) * thawed_.A + b * frozen_.A;
+    P.C      = (1.0 - b) * thawed_.C + b * frozen_.C;
+    P.N      = (1.0 - b) * thawed_.N + b * frozen_.N;
+    P.calpha = (1.0 - b) * thawed_.calpha + b * frozen_.calpha;
     P.kappa0 = (1.0 - f_sat) * thawed_.kappa0 + f_sat * frozen_.kappa0;
     P.W      = (1.0 - f_sat) * thawed_.W + f_sat * frozen_.W;
     P.D1     = (1.0 - f_sat) * thawed_.D1 + f_sat * frozen_.D1;
@@ -725,15 +858,16 @@ PermafrostKernel<EvalT, Traits>::operator()(int cell, int pt) const
   //     clamp on the ground they were verified on. Making the parameters
   //     implicit in kappa would couple them to the return mapping.
   //
-  //   - the crush curve is evaluated on the pure-S map, map_params(S, S).
-  //     That is the map the pore-collapse group actually uses, and it
+  //   - the crush curve is evaluated on the pure-S map, map_params(S, S,
+  //     1, S), without the temperature factors. That is the map the
+  //     pore-collapse group actually uses, and it
   //     breaks what would otherwise be a circular definition: W is one of
   //     the interpolated parameters, so a phi_ice built from W(phi_ice)
   //     would be implicit, and self-reinforcing (crushing lowers phi_ice,
   //     which lowers W, which raises |eps_v^p|/W, which lowers phi_ice
   //     again).
   auto ice_volume_fraction = [&](ScalarT const& S) {
-    CapParameters<ScalarT> const Ps  = map_params(S, S);
+    CapParameters<ScalarT> const Ps  = map_params(S, S, ScalarT(1.0), S);
     ScalarT const                evp = CapIntegrator<ScalarT>::compute_evp(Ps, kappa_old);
     ScalarT                      crushed{0.0};
     if (Ps.W > 0.0) crushed = -evp / Ps.W;
@@ -748,10 +882,14 @@ PermafrostKernel<EvalT, Traits>::operator()(int cell, int pt) const
   ScalarT const phi_ice_old = ice_volume_fraction(f_old);
   ScalarT const phi_ice_new = ice_volume_fraction(f_ice);
 
-  ice_volume_fraction_(cell, pt) = phi_ice_new;
+  ScalarT const b_old = phi_ice_old * g_old;
+  ScalarT const b_new = phi_ice_new * g_new;
 
-  CapParameters<ScalarT> P0 = map_params(phi_ice_old, f_old);
-  CapParameters<ScalarT> P1 = map_params(phi_ice_new, f_ice);
+  ice_volume_fraction_(cell, pt) = phi_ice_new;
+  bond_variable_(cell, pt)       = b_new;
+
+  CapParameters<ScalarT> P0 = map_params(b_old, phi_ice_old, gE_old, f_old);
+  CapParameters<ScalarT> P1 = map_params(b_new, phi_ice_new, gE_new, f_ice);
 
   // Softening: the coherence converged at the previous step reduces the
   // cohesive group of both parameter sets (an explicit lag of one step,

@@ -1,0 +1,57 @@
+LCM:
+  ElementBlocks:
+    Block0:
+      material: Permafrost
+  Materials:
+    # Temperature-dependence verification set with the undercooling from
+    # the Temperature field: constant T = 263.15 K and T_f = 273.45 K, so
+    # T_f - T = 10.3 K. End members of materials_permafrost_thaw.yaml at
+    # constant ice saturation 0.9. Units: base SI.
+    Permafrost:
+      Material Model:
+        Model Name: Permafrost
+      Finite Deformation: false
+      Ice Saturation: 0.9
+      # Temperature dependence with the Xu 2016 exponents and the
+      # reference undercooling of a -1 C calibration with T_f = 0.3 C.
+      Temperature Dependence: true
+      Reference Undercooling: 1.3
+      Temperature Exponent: 0.467
+      Modulus Temperature Exponent: 0.587
+      Freezing Temperature: 273.45
+      Output Bond Variable: true
+      # Porosity at which the end members below were calibrated: the
+      # normalizer of the ice volume fraction phi_ice = S n / n_ref that
+      # drives the cohesion/bonding and elasticity interpolation. Set to
+      # the frozen crushable volume W, so that an uncrushed frozen point
+      # sits exactly at the frozen end member.
+      Reference Porosity: 0.08
+
+      Frozen Parameters:
+        K: 1.517703284868067e10
+        G: 9.001517087192591e9
+        A: 6.892e8
+        C: 6.752e8
+        N: 6.0e6
+        kappa0: -8.05e6
+        W: 0.08
+        D1: 1.47e-9
+        calpha: 1.0e11
+      Thawed Parameters:
+        K: 5.0e9
+        G: 2.0e7
+        A: 1.0e7
+        C: 9.0e6
+        N: 5.0e5
+        kappa0: -5.0e5
+        W: 0.4
+        D1: 1.0e-8
+        calpha: 5.0e8
+        D: 1.0e-9
+        theta: 0.05
+        L: 8.0e-10
+        phi: 0.04
+        R: 8.0
+        Q: 6.0
+        psi: 1.0
+        D2: 0.0

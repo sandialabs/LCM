@@ -521,7 +521,16 @@ def ce_apply(P, eps):
     return P.lame * np.trace(eps) * I3 + 2.0 * P.mu * eps
 
 
-def permafrost_map(phi_ice, frozen, thawed, shared, nu_max=0.45, S=None):
+def temperature_factor(dT, dT_ref, m):
+    """g = (<dT> / dT_ref)^m with the Macaulay bracket, mirroring the
+    Permafrost kernel: 0 for dT <= 0."""
+    if dT <= 0.0:
+        return 0.0
+    return (dT / dT_ref) ** m
+
+
+def permafrost_map(phi_ice, frozen, thawed, shared, nu_max=0.45, S=None,
+                   b=None, g_E=None):
     """Parameter map, mirroring the Permafrost kernel exactly. Two
     interpolation variables: phi_ice is the ice VOLUME fraction and
     drives cohesion/bonding (A, C, N, calpha) and elasticity; S is the
@@ -529,20 +538,37 @@ def permafrost_map(phi_ice, frozen, thawed, shared, nu_max=0.45, S=None):
     to phi_ice, which is the pure-saturation map. Friction/shape come
     from the (thawed) sediment skeleton; G and K are log-linear in
     phi_ice with the effective Poisson ratio capped at nu_max preserving
-    G; lame = K - 2G/3, mu = G."""
+    G; lame = K - 2G/3, mu = G.
+
+    Temperature dependence: b = phi_ice g(T) replaces phi_ice for the
+    cohesive group, and g_E multiplies the frozen moduli before the
+    geometric interpolation, ln K = (1 - phi_ice) ln K_t + phi_ice ln(K_f
+    g_E), bounded below by the thawed value. b defaults to phi_ice; g_E
+    None means no temperature dependence (the pre-dependence moduli)."""
     if S is None:
         S = phi_ice
-    K = np.exp((1.0 - phi_ice) * np.log(thawed['K'])
-               + phi_ice * np.log(frozen['K']))
-    G = np.exp((1.0 - phi_ice) * np.log(thawed['G'])
-               + phi_ice * np.log(frozen['G']))
+    if b is None:
+        b = phi_ice
+
+    def modulus(key):
+        if g_E is None:
+            return np.exp((1.0 - phi_ice) * np.log(thawed[key])
+                          + phi_ice * np.log(frozen[key]))
+        if g_E <= 0.0:
+            return thawed[key]
+        y = np.exp((1.0 - phi_ice) * np.log(thawed[key])
+                   + phi_ice * (np.log(frozen[key]) + np.log(g_E)))
+        return max(y, thawed[key])
+
+    K = modulus('K')
+    G = modulus('G')
     nu = (3.0 * K - 2.0 * G) / (2.0 * (3.0 * K + G))
     if nu > nu_max:
         nu = nu_max
         K = 2.0 * G * (1.0 + nu) / (3.0 * (1.0 - 2.0 * nu))
 
     def lerp(key):
-        return (1.0 - phi_ice) * thawed[key] + phi_ice * frozen[key]
+        return (1.0 - b) * thawed[key] + b * frozen[key]
 
     def lerp_p(key):
         return (1.0 - S) * thawed[key] + S * frozen[key]
@@ -580,7 +606,8 @@ def ice_volume_fraction(S, kappa, frozen, thawed, shared, n_ref,
 
 
 def drive_permafrost(eps_of_t, f_of_t, nsteps, frozen, thawed, shared,
-                     nu_max=0.45, n_ref=None, n0=None, soften=None):
+                     nu_max=0.45, n_ref=None, n0=None, soften=None,
+                     temperature=None):
     """Strain-driven history with per-step ice saturation, mirroring the
     kernel exactly: parameters ramp from the previous step's state to the
     current one inside the integrator; the stored stress is re-expressed
@@ -589,8 +616,10 @@ def drive_permafrost(eps_of_t, f_of_t, nsteps, frozen, thawed, shared,
     kappa0. Cohesion/bonding and elasticity follow the ice volume
     fraction phi_ice = S n / n_ref, evaluated at the kappa converged at the
     start of the step; pore collapse follows S. n_ref defaults to the
-    frozen W, n0 to n_ref. History entries are
-    (t, sigma, kappa, evp, alpha, eqps)."""
+    frozen W, n0 to n_ref. temperature, when given, is a dict with the
+    undercooling history dT_of_t and dT_ref, m, m_E; the undercooling is
+    ramped across the step like S. History entries are
+    (t, sigma, kappa, evp, alpha, eqps, omega, b)."""
     if n_ref is None:
         n_ref = frozen['W']
     sigma = np.zeros((3, 3))
@@ -598,7 +627,17 @@ def drive_permafrost(eps_of_t, f_of_t, nsteps, frozen, thawed, shared,
     kappa = frozen['kappa0']
     f_prev = f_of_t(0.0)
     eps_prev = eps_of_t(0.0)
-    out = [(0.0, sigma.copy(), kappa, 0.0, alpha.copy(), 0.0, 1.0)]
+    def factors(t):
+        if temperature is None:
+            return 1.0, None
+        dT = temperature['dT_of_t'](t)
+        return (temperature_factor(dT, temperature['dT_ref'], temperature['m']),
+                temperature_factor(dT, temperature['dT_ref'], temperature['m_E']))
+
+    g_prev, gE_prev = factors(0.0)
+    b0 = ice_volume_fraction(f_prev, kappa, frozen, thawed, shared, n_ref,
+                             n0, nu_max) * g_prev
+    out = [(0.0, sigma.copy(), kappa, 0.0, alpha.copy(), 0.0, 1.0, b0)]
     evp = 0.0
     eqps = 0.0
     s_dmg = 0.0
@@ -612,9 +651,12 @@ def drive_permafrost(eps_of_t, f_of_t, nsteps, frozen, thawed, shared,
                                            shared, n_ref, n0, nu_max)
         phi_ice = ice_volume_fraction(f, kappa, frozen, thawed, shared,
                                       n_ref, n0, nu_max)
+        g, gE = factors(t)
+        b = phi_ice * g
         P0 = permafrost_map(phi_ice_prev, frozen, thawed, shared, nu_max,
-                            S=f_prev)
-        P1 = permafrost_map(phi_ice, frozen, thawed, shared, nu_max, S=f)
+                            S=f_prev, b=phi_ice_prev * g_prev, g_E=gE_prev)
+        P1 = permafrost_map(phi_ice, frozen, thawed, shared, nu_max, S=f,
+                            b=b, g_E=gE)
         if soften is not None:
             # Coherence multiplies on top of the ice-fraction map, with the
             # previous step's value for the whole step.
@@ -643,8 +685,9 @@ def drive_permafrost(eps_of_t, f_of_t, nsteps, frozen, thawed, shared,
             omega = min(omega, soften.coherence(s_dmg))
         sigma = sigma_new
         f_prev = f
+        g_prev, gE_prev = g, gE
         eps_prev = eps
-        out.append((t, sigma.copy(), kappa, evp, alpha.copy(), eqps, omega))
+        out.append((t, sigma.copy(), kappa, evp, alpha.copy(), eqps, omega, b))
     return out
 
 

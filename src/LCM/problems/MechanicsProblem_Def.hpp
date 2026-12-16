@@ -655,6 +655,16 @@ MechanicsProblem::constructEvaluators(
     using LoadStateFieldST = PHAL::LoadStateFieldBase<EvalT, PHAL::AlbanyTraits, typename EvalT::ScalarT>;
     ev                     = Teuchos::rcp(new LoadStateFieldST(*p));
     fm0.template registerEvaluator<EvalT>(ev);
+
+    // ACE_Undercooling, T_f - T, written by the thermal problem; read by
+    // the temperature dependence of the Permafrost model.
+    stateName = "ACE_Undercooling";
+    p         = stateMgr.registerStateVariable(stateName, dl_->qp_scalar, eb_name, false, &entity, "");
+    p->set<std::string>("Field Name", stateName);
+    p->set<std::string>("State Name", stateName);
+    p->set<Teuchos::RCP<PHX::DataLayout>>("State Field Layout", dl_->qp_scalar);
+    ev = Teuchos::rcp(new LoadStateFieldST(*p));
+    fm0.template registerEvaluator<EvalT>(ev);
   }
 
   if ((have_pore_pressure_eq_) || (have_pore_pressure_)) {

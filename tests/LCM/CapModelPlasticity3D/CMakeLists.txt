@@ -44,6 +44,9 @@ foreach(f input_hydrostatic.yaml input_confined.yaml input_triaxial.yaml
           input_confined_softening.yaml materials_softening.yaml
           input_confined_permafrost_softening.yaml
           materials_permafrost_softening.yaml
+          input_confined_temperature.yaml materials_permafrost_temperature.yaml
+          input_confined_temperature_field.yaml
+          materials_permafrost_temperature_field.yaml
           depth_test.txt porosity_test.txt
           input_hydrostatic_tensile.yaml materials_tensile_branch.yaml
           cap_reference.py cap_verify.py runverify.cmake)
@@ -150,6 +153,23 @@ if (CAP_PY_OK)
                    -P runverify.cmake
            WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
   set_tests_properties(Permafrost_Verify_f05 PROPERTIES LABELS "LCM;Tpetra;Forward")
+
+  # Temperature dependence: the bond variable b = phi_ice g(T) on the
+  # cohesive group and g_E(T) on the frozen moduli, with the undercooling
+  # from a time table (warming from 10.3 to -0.6 K under load) and from
+  # the Temperature field with a deck freezing temperature (10.3 K).
+  foreach(case temperature temperature_field)
+    add_test(NAME Permafrost_Verify_${case}
+             COMMAND ${CMAKE_COMMAND}
+                     "-DTEST_PROG=${SerialAlbany.exe}"
+                     "-DINPUT=input_confined_${case}.yaml"
+                     "-DEXO=permafrost_${case}.exo"
+                     "-DPATHMODE=permafrost_${case}"
+                     "-DPYTHON=${PYTHON3_FOR_CAP}"
+                     -P runverify.cmake
+             WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+    set_tests_properties(Permafrost_Verify_${case} PROPERTIES LABELS "LCM;Tpetra;Forward")
+  endforeach()
 
   # Porosity-profile override: W = porosity(z) per integration point; the
   # two Gauss-point z-groups are independent material points verified

@@ -1,0 +1,84 @@
+cff-version: 1.2.0
+message: "If you use LCM in published work, please cite it as below."
+type: software
+title: "LCM: Laboratory for Computational Mechanics"
+abstract: >-
+  A C++ implicit finite element code for solid mechanics and
+  thermo-mechanics on unstructured meshes, derived from Albany and built on
+  Trilinos: automatic differentiation of the residual by Sacado, linear
+  elastic, J2 plastic, crystal plastic, hyperelastic, and damage constitutive
+  models, the Schwarz alternating method for coupling subdomains with
+  independent meshes and time integrators, a coupled thermo-mechanical model
+  of permafrost for Arctic coastal erosion, and MPI-parallel simulations with
+  more than 2.1 billion degrees of freedom.
+authors:
+  - family-names: Mota
+    given-names: Alejandro
+    email: amota@sandia.gov
+    affiliation: Sandia National Laboratories
+    orcid: "https://orcid.org/0000-0003-4268-5397"
+  - family-names: Tezaur
+    given-names: Irina K.
+    email: ikalash@sandia.gov
+    affiliation: Sandia National Laboratories
+  - family-names: Frederick
+    given-names: Jennifer M.
+    affiliation: Sandia National Laboratories
+  - family-names: Bayat
+    given-names: Elyce
+    affiliation: Sandia National Laboratories
+version: 1.0.0
+date-released: 2026-12-16
+license: BSD-3-Clause
+repository-code: "https://github.com/sandialabs/LCM"
+keywords:
+  - solid mechanics
+  - thermo-mechanics
+  - finite elements
+  - Schwarz alternating method
+  - multiscale coupling
+  - Arctic coastal erosion
+  - Trilinos
+references:
+  - type: article
+    title: "Albany: using component-based design to develop a flexible, generic multiphysics analysis code"
+    authors:
+      - family-names: Salinger
+        given-names: Andrew G.
+      - family-names: Bartlett
+        given-names: Roscoe A.
+      - family-names: Bradley
+        given-names: Andrew M.
+      - family-names: Chen
+        given-names: Qiushi
+      - family-names: Demeshko
+        given-names: Irina P.
+      - family-names: Gao
+        given-names: Xujiao
+      - family-names: Hansen
+        given-names: Glen A.
+      - family-names: Mota
+        given-names: Alejandro
+      - family-names: Muller
+        given-names: Richard P.
+      - family-names: Nielsen
+        given-names: Erik
+      - family-names: Ostien
+        given-names: Jakob T.
+      - family-names: Pawlowski
+        given-names: Roger P.
+      - family-names: Perego
+        given-names: Mauro
+      - family-names: Phipps
+        given-names: Eric T.
+      - family-names: Sun
+        given-names: WaiChing
+      - family-names: Tezaur
+        given-names: Irina K.
+    journal: "International Journal for Multiscale Computational Engineering"
+    volume: 14
+    issue: 4
+    start: 415
+    end: 438
+    year: 2016
+    doi: 10.1615/IntJMultCompEng.2016017040

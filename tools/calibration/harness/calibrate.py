@@ -74,7 +74,12 @@ from site_matcal import (make_lcm_cap_model, SALEM_LIMESTONE, get_platform,
                          get_albany, get_load_path, CURVES, DEFAULT_CURVE,
                          LOAD_PATHS, DECK_CONSTANTS, TEMPLATES_DIR,
                          DEFAULT_FINITE_DEFORMATION, DEFAULT_SETS, DEFAULT_SET,
-                         make_field_weight)
+                         make_field_weight, MODELS, DEFAULT_MODEL,
+                         PERMAFROST_STATE, model_placeholders)
+
+# Every name --param and --set may give, over all models. argparse checks
+# against this; main() then checks against the model actually selected.
+_ALL_PLACEHOLDERS = model_placeholders("permafrost")
 
 DEFAULT_OUT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                                "examples")
@@ -100,10 +105,10 @@ def _parse_param(spec):
         raise argparse.ArgumentTypeError(
             f"bad --param {spec!r}; expected NAME:LO:HI[:INIT]")
     name = parts[0]
-    if name not in SALEM_LIMESTONE:
+    if name not in _ALL_PLACEHOLDERS:
         raise argparse.ArgumentTypeError(
-            f"--param {name}: not a cap placeholder; known: "
-            f"{' '.join(sorted(SALEM_LIMESTONE))}")
+            f"--param {name}: not a material placeholder; known: "
+            f"{' '.join(sorted(_ALL_PLACEHOLDERS))}")
     try:
         lo, hi = float(parts[1]), float(parts[2])
         init_given = len(parts) == 4
@@ -153,11 +158,11 @@ def _parse_kv(spec):
     key, sep, val = spec.partition("=")
     if not sep:
         raise argparse.ArgumentTypeError(f"bad --set {spec!r}; expected NAME=VALUE")
-    if key not in SALEM_LIMESTONE and key not in DECK_CONSTANTS:
+    if key not in _ALL_PLACEHOLDERS and key not in DECK_CONSTANTS:
         raise argparse.ArgumentTypeError(
-            f"--set {key}: not a cap placeholder or deck constant; cap "
-            f"placeholders: {' '.join(sorted(SALEM_LIMESTONE))}; deck "
-            f"constants: {' '.join(sorted(DECK_CONSTANTS))}")
+            f"--set {key}: not a material placeholder or deck constant; "
+            f"material placeholders: {' '.join(sorted(_ALL_PLACEHOLDERS))}; "
+            f"deck constants: {' '.join(sorted(DECK_CONSTANTS))}")
     try:
         return key, float(val)
     except ValueError:
@@ -459,6 +464,9 @@ def check(platform=None):
         for fname in (lp.deck, lp.materials):
             if not os.path.isfile(os.path.join(TEMPLATES_DIR, fname)):
                 missing.append(fname)
+    for fname in MODELS.values():
+        if fname is not None and not os.path.isfile(os.path.join(TEMPLATES_DIR, fname)):
+            missing.append(fname)
     record(not missing, "templates",
            TEMPLATES_DIR if not missing else f"missing {sorted(set(missing))}")
 
@@ -470,7 +478,7 @@ def check(platform=None):
 
 def make_reference(load_paths, defaults, out_dir, platform, curves, finite_deformation,
                    softening=False, follower=False, data_map=None,
-                   substeps=HISTORY_SUBSTEPS):
+                   substeps=HISTORY_SUBSTEPS, model_name=DEFAULT_MODEL):
     os.makedirs(out_dir, exist_ok=True)
     for lp_name in load_paths:
         lp = get_load_path(lp_name)
@@ -484,7 +492,8 @@ def make_reference(load_paths, defaults, out_dir, platform, curves, finite_defor
                                    platform=platform, name=f"ref_{lp_name}",
                                    finite_deformation=finite_deformation,
                                    softening=softening,
-                                   follower=follower and lp_name == "txc")
+                                   follower=follower and lp_name == "txc",
+                                   model=model_name)
         run_dir = os.path.join(out_dir, f"reference_run_{lp_name}")
         os.makedirs(run_dir, exist_ok=True)
         results = model.run(mc.State(lp_name), mc.ParameterCollection("truth"),
@@ -503,7 +512,7 @@ def make_reference(load_paths, defaults, out_dir, platform, curves, finite_defor
 def calibrate(load_paths, params, data_map, defaults, out_dir, platform,
               study_type, core_limit, curves, finite_deformation,
               field_weights=None, softening=False, follower=False,
-              substeps=HISTORY_SUBSTEPS):
+              substeps=HISTORY_SUBSTEPS, model_name=DEFAULT_MODEL):
     if not params:
         raise SystemExit("no --param given; nothing to calibrate")
 
@@ -528,7 +537,8 @@ def calibrate(load_paths, params, data_map, defaults, out_dir, platform,
                                    platform=platform,
                                    finite_deformation=finite_deformation,
                                    softening=softening,
-                                   follower=follower and lp_name == "txc")
+                                   follower=follower and lp_name == "txc",
+                                   model=model_name)
         datasets = []
         stateful = False
         for path, xcol, ycol in entries:
@@ -542,7 +552,11 @@ def calibrate(load_paths, params, data_map, defaults, out_dir, platform,
             # the confining pressure and the strain range of that test. As
             # state constants they beat the deck defaults and the --set
             # overrides stay available for a single-curve run.
-            per_curve = _read_state_constants(data_path, lp.constants)
+            # The Permafrost model adds per-test material state (the ice
+            # saturation and the undercooling of that specimen).
+            known = {**lp.constants,
+                     **(PERMAFROST_STATE if model_name == "permafrost" else {})}
+            per_curve = _read_state_constants(data_path, known)
             if per_curve or len(entries) > 1:
                 stateful = True
                 state = mc.State(_state_name(data_path), **per_curve)
@@ -586,6 +600,7 @@ def calibrate(load_paths, params, data_map, defaults, out_dir, platform,
           f"kinematics={_kinematics(finite_deformation)} "
           f"softening={'on' if softening else 'off'} "
           f"follower={'on' if follower else 'off'} "
+          f"model={model_name} "
           f"params={[p.get_name() for p in params]}")
     # MatCal writes its working dirs / Dakota files into the CWD; run inside a
     # dedicated (git-ignored) directory so the source tree stays clean.
@@ -644,6 +659,12 @@ def main(argv=None):
                          f"(default: {DEFAULT_SET}). Use permafrost for txc "
                          "and for any frozen-soil calibration; salem is a rock "
                          "whose cap dominates every triaxial test of it.")
+    ap.add_argument("--model", choices=sorted(MODELS), default=DEFAULT_MODEL,
+                    help="material model: cap (default) or permafrost, which "
+                         "renders templates/permafrost/materials.yaml with "
+                         "the temperature dependence on; the cap placeholders "
+                         "are its frozen end member. Only for load paths that "
+                         "use materials.yaml.")
     ap.add_argument("--field-weight", action="append", type=_parse_field_weight,
                     dest="field_weights", default=[], metavar="FIELD=FACTOR",
                     help="scale one dependent field's residual inside a "
@@ -683,7 +704,14 @@ def main(argv=None):
               "is not in this run; the other paths apply no pressure, so the "
               "flag does nothing here.", file=sys.stderr)
     # The named set first, then the individual --set overrides on top of it.
-    base = DEFAULT_SETS[args.defaults]
+    allowed = model_placeholders(args.model)
+    given = ({p.get_name() for p in args.params}
+             | {k for k, _ in args.sets if k not in DECK_CONSTANTS})
+    wrong = sorted(given - set(allowed))
+    if wrong:
+        raise SystemExit(f"{', '.join(wrong)}: not placeholders of the "
+                         f"{args.model} model; give --model permafrost")
+    base = {**allowed, **DEFAULT_SETS[args.defaults]}
     defaults = {**base, **dict(args.sets)}
     # --param INIT defaults to the named set's value, not always Salem's.
     params = [_reinit(p, base) for p in args.params]
@@ -699,12 +727,13 @@ def main(argv=None):
     if args.action == "make-reference":
         make_reference(load_paths, defaults, args.out_dir, args.platform,
                        curves, args.finite_deformation, args.softening,
-                       args.follower, data_map, args.history_substeps)
+                       args.follower, data_map, args.history_substeps,
+                       args.model)
     else:
         calibrate(load_paths, params, data_map, defaults, args.out_dir,
                   args.platform, args.study, args.core_limit, curves,
                   args.finite_deformation, args.field_weights, args.softening,
-                  args.follower, args.history_substeps)
+                  args.follower, args.history_substeps, args.model)
     return 0
 
 

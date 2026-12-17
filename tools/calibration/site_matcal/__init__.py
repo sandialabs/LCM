@@ -19,7 +19,9 @@ from .exodus_reader import read_lcm_cap_exodus
 from .weighting import make_field_weight
 from .lcm_model import (make_lcm_cap_model, SALEM_LIMESTONE,
                         PERMAFROST_FROZEN, DEFAULT_SETS, DEFAULT_SET,
-                        TEMPLATES_DIR, DEFAULT_FINITE_DEFORMATION)
+                        TEMPLATES_DIR, DEFAULT_FINITE_DEFORMATION,
+                        PERMAFROST_MODEL, PERMAFROST_STATE, MODELS,
+                        DEFAULT_MODEL, model_placeholders)
 from .platforms import get_platform, get_albany, Platform
 from .load_paths import (LOAD_PATHS, get_load_path, LoadPath, DECK_CONSTANTS,
                          CURVES, get_curve, Curve, DEFAULT_CURVE)
@@ -34,6 +36,11 @@ __all__ += [
     "DEFAULT_SET",
     "TEMPLATES_DIR",
     "DEFAULT_FINITE_DEFORMATION",
+    "PERMAFROST_MODEL",
+    "PERMAFROST_STATE",
+    "MODELS",
+    "DEFAULT_MODEL",
+    "model_placeholders",
     "get_platform",
     "get_albany",
     "Platform",

@@ -1,0 +1,74 @@
+LCM:
+  ElementBlocks:
+    Block0:
+      material: CapModel
+  Materials:
+    # Permafrost calibration material, selected with --model permafrost. It is
+    # rendered under the name materials.yaml, which the decks reference, in
+    # place of the Cap template one directory up. The Cap placeholders keep
+    # their meaning: the elastic constants, A, C, N, calpha, kappa0, W and D1
+    # are the FROZEN end member at the reference undercooling, and D, theta,
+    # L, phi, R, Q, psi, D2 are the shape parameters the kernel shares between
+    # the end members.
+    #
+    # The thawed end member carries the thawed elastic constants and the
+    # thawed cohesive group (thawed_*). Its crush parameters are those of the
+    # frozen member, so the crush curve does not depend on S here. With the
+    # thawed cohesive group at 0 (the default), y = b y_f: the bond variable
+    # b = S g(T) multiplies A, C, N and calpha, and so the whole
+    # pressure-independent part of the envelope A - C exp(D I1).
+    #
+    # Per test (harness-state or --set): ice_saturation S and undercooling
+    # T_f - T. No ACE Bulk Porosity is given, so the initial porosity equals
+    # the Reference Porosity and phi_ice = S.
+    #
+    # Units: base SI (stress in Pa, D/L/D1 in 1/Pa, undercooling in K).
+    #
+    # The file ends with an empty line: jinja drops the final newline of a
+    # template, and Albany's YAML parser rejects a file whose last line has
+    # none.
+    CapModel:
+      Material Model:
+        Model Name: Permafrost
+      Finite Deformation: {{ finite_deformation }}
+      Maximum Poissons Ratio: 0.45
+      Reference Porosity: {{ reference_porosity }}
+      Ice Saturation: {{ ice_saturation }}
+      Temperature Dependence: true
+      Reference Undercooling: {{ reference_undercooling }}
+      Temperature Exponent: {{ temperature_exponent }}
+      Modulus Temperature Exponent: {{ modulus_temperature_exponent }}
+      Undercooling: {{ undercooling }}
+      Softening: {{ softening }}
+      Coherence Residual: {{ coherence_residual }}
+      Failure Strain: {{ failure_strain }}
+      Failure Speed: {{ failure_speed }}
+      Frozen Parameters:
+        K: {{ elastic_modulus / (3.0 * (1.0 - 2.0 * poissons_ratio)) }}
+        G: {{ elastic_modulus / (2.0 * (1.0 + poissons_ratio)) }}
+        A: {{ A }}
+        C: {{ C }}
+        N: {{ N }}
+        kappa0: {{ kappa0 }}
+        W: {{ W }}
+        D1: {{ D1 }}
+        calpha: {{ calpha }}
+      Thawed Parameters:
+        K: {{ thawed_elastic_modulus / (3.0 * (1.0 - 2.0 * thawed_poissons_ratio)) }}
+        G: {{ thawed_elastic_modulus / (2.0 * (1.0 + thawed_poissons_ratio)) }}
+        A: {{ thawed_A }}
+        C: {{ thawed_C }}
+        N: {{ thawed_N }}
+        kappa0: {{ kappa0 }}
+        W: {{ W }}
+        D1: {{ D1 }}
+        calpha: {{ thawed_calpha }}
+        D: {{ D }}
+        theta: {{ theta }}
+        L: {{ L }}
+        phi: {{ phi }}
+        R: {{ R }}
+        Q: {{ Q }}
+        psi: {{ psi }}
+        D2: {{ D2 }}
+

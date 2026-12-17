@@ -513,6 +513,47 @@ optimizer suppresses it. Fitted together, the objective drops by a factor of
 peaks alone, where the envelope-only fit had been dragged down to 0.2010. See
 [Verification status](#verification-status) for the numbers.
 
+### Fitting across temperatures: `--model permafrost`
+
+`--model permafrost` renders `templates/permafrost/materials.yaml` in place of
+`materials.yaml`. That template runs the `Permafrost` model with `Temperature
+Dependence` on (see `src/LCM/models/Permafrost_Def.hpp` and the developers
+guide). It is defined for the load paths that use `materials.yaml`
+(`hydrostatic`, `confined`, `txc`).
+
+Every Cap placeholder keeps its name. The elastic constants, `A`, `C`, `N`,
+`calpha`, `kappa0`, `W` and `D1` become the frozen end member at the reference
+undercooling. `D`, `theta`, `L`, `phi`, `R`, `Q`, `psi` and `D2` are shared by
+both end members. The template adds these placeholders, which `--param` and
+`--set` accept:
+
+| Placeholder | Meaning | Default |
+|---|---|---|
+| `reference_undercooling` | T_f - T_ref of the frozen end member, K | 1.3 |
+| `temperature_exponent` | m, exponent of g = (ΔT/ΔT_ref)^m on `A`, `C`, `N`, `calpha` | 0.467 |
+| `modulus_temperature_exponent` | m_E, exponent of g_E on the frozen moduli | 0.587 |
+| `thawed_elastic_modulus`, `thawed_poissons_ratio` | thawed elastic constants | 1.0e7 Pa, 0.3 |
+| `thawed_A`, `thawed_C`, `thawed_N`, `thawed_calpha` | thawed cohesive group | 0 |
+| `reference_porosity` | n_ref; no bulk porosity is given, so φ_ice = S | 0.3 |
+| `undercooling` | T_f - T of the test, K (per test) | 1.3 |
+| `ice_saturation` | S, ice volume per pore volume (per test) | 1.0 |
+
+With the thawed cohesive group at 0, the cohesive group of a test is
+S g(ΔT) times the frozen one. The crush parameters do not depend on S.
+
+`undercooling` and `ice_saturation` describe the test, so a data file may carry
+them on its `# harness-state:` line next to the confining pressure:
+
+```
+# harness-state: confining_pressure=1.0e6 axial_strain=-0.28 undercooling=10.3 ice_saturation=1.0
+```
+
+A series at several temperatures is then fitted with one parameter set, with
+`temperature_exponent` and `modulus_temperature_exponent` free. At
+`undercooling` = `reference_undercooling` and `ice_saturation` = 1 the model
+reproduces `--model cap` on the `txc` path to a relative difference of 9e-7 in q
+(sirius, 2026-12-16). The difference comes from the conversion of (E, ν) to (K, G).
+
 ---
 
 ## Units
@@ -567,6 +608,7 @@ A curve supplied in MPa is fit by stress-like parameters `1e6` too small.
 | `--data LOADPATH:CSV[:XCOL:YCOL]` | Experimental data for one load path, base SI. Repeatable, including several times for one path: each curve then becomes a MatCal state and all are fitted with one parameter set. Defaults to `examples/<load_path>_reference.csv`. |
 | `--set NAME=VALUE` | Override a cap parameter or a deck constant (`confining_pressure`, `axial_strain`, `preload_fraction`, `step_size`) without fitting it, base SI. Repeatable. |
 | `--history-substeps N` | Steps per knot of a prescribed hydrostatic history. Default 2; see the note on step size below. |
+| `--model cap\|permafrost` | Material model. `permafrost` adds the temperature dependence; see [Fitting across temperatures](#fitting-across-temperatures---model-permafrost). Default `cap`. |
 | `--defaults salem\|permafrost` | Starting parameter set: where `--param` `INIT` and every un-fitted placeholder come from. Default `salem`. |
 | `--softening` | Enable cohesion softening by bond breakage. The placeholders `coherence_residual`, `failure_strain`, `failure_speed` are inert without it. |
 | `--follower` | Treat the `txc` confining pressure as a follower load, by running each evaluation twice. Costs one extra Albany run per evaluation. |
@@ -681,11 +723,13 @@ tools/calibration/
     platforms.py             platform registry: rigel, sirius, cee
     load_paths.py            load-path and curve registries
     lcm_model.py             make_lcm_cap_model(...); SALEM_LIMESTONE and
-                             PERMAFROST_FROZEN parameter sets
+                             PERMAFROST_FROZEN parameter sets; PERMAFROST_MODEL
+                             and PERMAFROST_STATE (--model permafrost)
     exodus_reader.py         read_lcm_cap_exodus() -> MatCal Data
   templates/
     materials.yaml           jinja cap params (CapModel)         hydrostatic, confined, txc
     materials_triaxial.yaml  jinja cap params (CapModelTriaxial)  triaxial
+    permafrost/materials.yaml  jinja Permafrost params (--model permafrost)
     input_{hydrostatic,confined,triaxial}.yaml   Albany decks (single element)
     input_txc.yaml           Albany deck, triaxial cell (jinja: confining
                              pressure, strain range, consolidation strain)

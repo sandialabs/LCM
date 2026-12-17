@@ -148,6 +148,56 @@ assert set(PERMAFROST_FROZEN) == set(SALEM_LIMESTONE), (
     "every named default set must cover exactly the calibratable placeholders")
 
 
+# The Permafrost model (src/LCM/models/Permafrost_Def.hpp), selected with
+# model="permafrost". Its template, templates/permafrost/materials.yaml, keeps
+# the meaning of every Cap placeholder above (they become the frozen end
+# member and the shared shape parameters) and adds the placeholders below,
+# which may be fitted or set like any other. Base SI; undercooling in K.
+#
+#   reference_undercooling        T_f - T_ref of the frozen end member
+#   temperature_exponent          m, on the cohesive group A, C, N, calpha
+#   modulus_temperature_exponent  m_E, on the frozen moduli
+#   thawed_*                      the thawed end member; its cohesive group
+#                                 defaults to 0, so that y = b y_f
+#   reference_porosity            n_ref; with no bulk porosity phi_ice = S
+#
+# The defaults of the exponents are the Xu (2016) fits of the frozen-sand
+# proposal; the reference undercooling is that of a -1 C test with T_f = 0.3 C.
+PERMAFROST_MODEL = dict(
+    reference_undercooling=1.3,          # K
+    temperature_exponent=0.467,          # -
+    modulus_temperature_exponent=0.587,  # -
+    thawed_elastic_modulus=1.0e7,        # Pa
+    thawed_poissons_ratio=0.3,           # -
+    thawed_A=0.0,                        # Pa
+    thawed_C=0.0,                        # Pa
+    thawed_N=0.0,                        # Pa
+    thawed_calpha=0.0,                   # Pa
+    reference_porosity=0.3,              # -
+)
+
+# Placeholders of the Permafrost template that describe the TEST rather than
+# the material: they may appear in a data file's harness-state line, like the
+# confining pressure. Defaults: a fully frozen test at the reference
+# undercooling.
+PERMAFROST_STATE = dict(
+    ice_saturation=1.0,                  # -
+    undercooling=1.3,                    # K
+)
+
+#: Material models the harness can render, and the materials template each one
+#: uses in place of the load path's own. None keeps the load path's template.
+MODELS = {"cap": None, "permafrost": os.path.join("permafrost", "materials.yaml")}
+DEFAULT_MODEL = "cap"
+
+
+def model_placeholders(model):
+    """Names that --param and --set accept for ``model``, with defaults."""
+    if model == "permafrost":
+        return {**SALEM_LIMESTONE, **PERMAFROST_MODEL, **PERMAFROST_STATE}
+    return dict(SALEM_LIMESTONE)
+
+
 # Kinematics used unless a caller says otherwise. This is the single place to
 # change it: both the library default below and the --finite-deformation /
 # --small-strain flag in harness/calibrate.py read it.
@@ -157,7 +207,7 @@ DEFAULT_FINITE_DEFORMATION = True
 def make_lcm_cap_model(load_path="confined", albany=None, defaults=None,
                        platform=None, name=None,
                        finite_deformation=DEFAULT_FINITE_DEFORMATION,
-                       softening=False, follower=False):
+                       softening=False, follower=False, model=DEFAULT_MODEL):
     """Return a configured ``UserExecutableModel`` for an LCM cap load path.
 
     Parameters
@@ -189,8 +239,17 @@ def make_lcm_cap_model(load_path="confined", albany=None, defaults=None,
         by running each evaluation twice through ``harness/txc_twopass.py``
         (see that file). Off by default, and ignored on the other paths,
         which apply no pressure. Costs one extra Albany run per evaluation.
+    model : str, optional
+        ``cap`` (default) or ``permafrost``; see :data:`MODELS`. The
+        Permafrost template replaces the load path's materials file and is
+        defined only for the paths that use ``materials.yaml``.
     """
+    if model not in MODELS:
+        raise ValueError(f"unknown model {model!r}; known: {sorted(MODELS)}")
     lp = get_load_path(load_path)
+    if MODELS[model] is not None and lp.materials != "materials.yaml":
+        raise ValueError(f"model {model!r} is not defined for the {lp.name} "
+                         f"load path, whose materials file is {lp.materials}")
     plat = get_platform(platform)
     plat.apply_env()                       # no-op where the platform needs no env
     albany = albany or get_albany(platform)
@@ -201,13 +260,16 @@ def make_lcm_cap_model(load_path="confined", albany=None, defaults=None,
     # Deck constants (the confining pressure and the like) sit between the
     # material defaults and the caller's overrides: they are defaults too, but
     # they belong to the load path rather than to the material.
-    constants = {**SALEM_LIMESTONE, **lp.constants, **lp.history, **(defaults or {}),
+    material = model_placeholders(model)
+    constants = {**material, **lp.constants, **lp.history, **(defaults or {}),
                  "finite_deformation": "true" if finite_deformation else "false",
                  "softening": "true" if softening else "false"}
     name = name or f"lcm_cap_{lp.name}"
 
     deck_path = os.path.join(TEMPLATES_DIR, lp.deck)
-    materials_path = os.path.join(TEMPLATES_DIR, lp.materials)
+    # The Permafrost template has the same file name as the Cap one, so the
+    # deck's MaterialDB reference resolves to whichever was copied in.
+    materials_path = os.path.join(TEMPLATES_DIR, MODELS[model] or lp.materials)
     for p in (deck_path, materials_path):
         if not os.path.isfile(p):
             raise FileNotFoundError(f"template not found: {p}")

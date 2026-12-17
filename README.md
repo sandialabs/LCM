@@ -2,6 +2,8 @@
 
 # LCM
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25310625.svg)](https://doi.org/10.5281/zenodo.25310625)
+
 LCM (Laboratory for Computational Mechanics) is a fork of [Albany](https://github.com/sandialabs/Albany), an implicit, unstructured grid, finite element code for the solution and analysis of multiphysics problems. LCM focuses on computational solid mechanics and thermo-mechanics, with nearly 200 regression tests demonstrating capabilities across a wide variety of problems.
 
 ## Features

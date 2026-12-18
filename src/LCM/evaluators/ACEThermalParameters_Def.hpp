@@ -179,6 +179,21 @@ ACEThermalParameters<EvalT, Traits>::evaluateFields(typename Traits::EvalData wo
   ScalarT thermal_factor_eb      = this->queryElementBlockParameterMap(eb_name, thermal_factor_map_);
   ScalarT latent_heat_eb         = this->queryElementBlockParameterMap(eb_name, latent_heat_map_);
 
+  ScalarT sand_thermal_cond_eb   = this->queryElementBlockParameterMap(eb_name, sand_thermal_cond_map_);
+  ScalarT silt_thermal_cond_eb   = this->queryElementBlockParameterMap(eb_name, silt_thermal_cond_map_);
+  ScalarT clay_thermal_cond_eb   = this->queryElementBlockParameterMap(eb_name, clay_thermal_cond_map_);
+  ScalarT peat_thermal_cond_eb   = this->queryElementBlockParameterMap(eb_name, peat_thermal_cond_map_);
+
+  ScalarT sand_heat_capacity_eb   = this->queryElementBlockParameterMap(eb_name, sand_heat_capacity_map_);
+  ScalarT silt_heat_capacity_eb   = this->queryElementBlockParameterMap(eb_name, silt_heat_capacity_map_);
+  ScalarT clay_heat_capacity_eb   = this->queryElementBlockParameterMap(eb_name, clay_heat_capacity_map_);
+  ScalarT peat_heat_capacity_eb   = this->queryElementBlockParameterMap(eb_name, peat_heat_capacity_map_);
+
+  ScalarT sand_density_eb   = this->queryElementBlockParameterMap(eb_name, sand_density_map_);
+  ScalarT silt_density_eb   = this->queryElementBlockParameterMap(eb_name, silt_density_map_);
+  ScalarT clay_density_eb   = this->queryElementBlockParameterMap(eb_name, clay_density_map_);
+  ScalarT peat_density_eb   = this->queryElementBlockParameterMap(eb_name, peat_density_map_);
+
   ScalarT const salinity_base_eb   = this->queryElementBlockParameterMap(eb_name, salinity_base_map_);
   ScalarT const porosity_bulk_eb   = this->queryElementBlockParameterMap(eb_name, porosity_bulk_map_);
   ScalarT const element_size_eb    = this->queryElementBlockParameterMap(eb_name, element_size_map_);
@@ -380,14 +395,14 @@ ACEThermalParameters<EvalT, Traits>::evaluateFields(typename Traits::EvalData wo
         // peat-moorsh soils, EGU General Assembly 2016, held 17-22 April, 2016
         // in Vienna Austria, id. EPSC2016-8105 --> peat Cp value Cp values in
         // [J/kg/K]
-        calc_soil_heat_capacity = (0.7e3 * sand_frac) + (0.6e3 * clay_frac) + (0.7e3 * silt_frac) + (1.93e3 * peat_frac);
+        calc_soil_heat_capacity = (sand_heat_capacity_eb * sand_frac) + (clay_heat_capacity_eb * clay_frac) + (silt_heat_capacity_eb * silt_frac) + (peat_heat_capacity_eb * peat_frac);
         // K values in [W/K/m]
-        calc_soil_thermal_cond = (8.0 * sand_frac) + (0.4 * clay_frac) + (4.9 * silt_frac) + (0.40 * peat_frac);
+        calc_soil_thermal_cond = (sand_thermal_cond_eb * sand_frac) + (clay_thermal_cond_eb * clay_frac) + (silt_thermal_cond_eb * silt_frac) + (peat_thermal_cond_eb * peat_frac);
         // calc_soil_thermal_cond = (8.0 * sand_frac) + (0.4 * clay_frac) + (4.9 * silt_frac) + (0.08 * peat_frac);
         // calc_soil_thermal_cond = pow(8.0,sand_frac) * pow(0.4,clay_frac) * pow(4.9,silt_frac) * pow(0.08,peat_frac);
         //  Rho values in [kg/m3]
         //  Peat density from Emily Bristol
-        calc_soil_density = (2600.0 * sand_frac) + (2350.0 * clay_frac) + (2500.0 * silt_frac) + (250.0 * peat_frac);
+        calc_soil_density = (sand_density_eb * sand_frac) + (clay_density_eb * clay_frac) + (silt_density_eb * silt_frac) + (peat_density_eb * peat_frac);
         // Update the effective material density
         density_(cell, qp) = (porosity_eb * ((ice_density_eb * icurr) + (water_density_eb * wcurr))) + ((1.0 - porosity_eb) * calc_soil_density);
       } else {
@@ -419,7 +434,12 @@ ACEThermalParameters<EvalT, Traits>::evaluateFields(typename Traits::EvalData wo
       if (sediment_given == true) {
         thermal_conductivity_(cell, qp) =
             (porosity_eb * ((ice_thermal_cond_eb * icurr) + (water_thermal_cond_eb * wcurr))) + ((1.0 - porosity_eb) * calc_soil_thermal_cond);
-        // thermal_conductivity_(cell, qp) =
+        std::cout << "EJB: (cell, qp) = " << cell << ", " << qp << ") \n" <<  
+                      "k_sand = " << sand_thermal_cond_eb << ", k_silt " << silt_thermal_cond_eb << ", k_clay = " << clay_thermal_cond_eb << ", k_peat = " << peat_thermal_cond_eb << "\n" << 
+                      "cp_sand = " << sand_heat_capacity_eb << ", cp_silt " << silt_heat_capacity_eb << ", k_clay = " << clay_heat_capacity_eb << ", k_peat = " << peat_heat_capacity_eb << "\n" << 
+                      "rho_sand = " << sand_density_eb << ", rho_silt " << silt_density_eb << ", k_clay = " << clay_density_eb << ", k_peat = " << peat_density_eb << "\n" << 
+                      "k_mix = " << thermal_conductivity_(cell, qp) << ", cp_mix = " << heat_capacity_(cell, qp) << ", " << density_(cell, qp) << "\n" << std::endl;
+            // thermal_conductivity_(cell, qp) =
         //     pow(ice_thermal_cond_eb,(icurr*porosity_eb)) * pow(water_thermal_cond_eb,(wcurr*porosity_eb)) * pow(calc_soil_thermal_cond,(1.0 - porosity_eb));
       } else {
         thermal_conductivity_(cell, qp) =
@@ -505,6 +525,23 @@ ACEThermalParameters<EvalT, Traits>::getValidThermalCondParameters() const
   valid_pl->set<double>("ACE Latent Heat", 334.0, "Constant value latent heat in element block");
   valid_pl->set<double>("ACE Bulk Porosity", 0.60, "Constant value bulk porosity in element block");
   valid_pl->set<double>("ACE Element Size", 1.0, "Constant value of element size in element block");
+
+  valid_pl->set<double>("ACE Sand Thermal Conductivity", 3.0, "Constituent value of thermal conductivity for sand used in thermal mixture model [W/m/k]. Default: 3.0");
+  valid_pl->set<double>("ACE Silt Thermal Conductivity", 4.9, "Constituent value of thermal conductivity for silt used in thermal mixture model [W/m/k]. Default: 4.9");
+  valid_pl->set<double>("ACE Clay Thermal Conductivity", 0.4, "Constituent value of thermal conductivity for clay used in thermal mixture model [W/m/k]. Default: 0.4");
+  valid_pl->set<double>("ACE Peat Thermal Conductivity", 0.4, "Constituent value of thermal conductivity for peat used in thermal mixture model [W/m/k]. Default: 0.4");
+
+  valid_pl->set<double>("ACE Sand Heat Capacity", 7.0e+02, "Constituent value of heat capacity for sand used in thermal mixture model [J/kg/K]. Default: 7.0e+02");
+  valid_pl->set<double>("ACE Silt Heat Capacity", 7.0e+02, "Constituent value of heat capacity for silt used in thermal mixture model [J/kg/K]. Default: 7.0e+02");
+  valid_pl->set<double>("ACE Clay Heat Capacity", 6.0e+02, "Constituent value of heat capacity for clay used in thermal mixture model [J/kg/K]. Default: 6.0e+02");
+  valid_pl->set<double>("ACE Peat Heat Capacity", 1.93e+03, "Constituent value of heat capacity for peat used in thermal mixture model [J/kg/K]. Default: 1.93e+03");
+
+  valid_pl->set<double>("ACE Sand Density", 2600.0, "Constituent value of density for sand used in thermal mixture model [kg/m^3]. Default: 2600.0");
+  valid_pl->set<double>("ACE Silt Density", 2500.0, "Constituent value of density for silt used in thermal mixture model [kg/m^3]. Default: 2500.0");
+  valid_pl->set<double>("ACE Clay Density", 2350.0, "Constituent value of density for clay used in thermal mixture model [kg/m^3]. Default: 2350.0");
+  valid_pl->set<double>("ACE Peat Density", 250.0, "Constituent value of density for peat used in thermal mixture model [kg/m^3]. Default: 250.0");
+
+
   return valid_pl;
 }
 
@@ -553,6 +590,33 @@ ACEThermalParameters<EvalT, Traits>::createElementBlockParameterMaps()
     ALBANY_ASSERT((element_size_map_[eb_name] >= 0.0), "*** ERROR: ACE Element Size must be non-negative!");
     thermal_factor_map_[eb_name] = material_db_->getElementBlockParam<RealType>(eb_name, "ACE Thermal Erosion Factor", 1.0);
     ALBANY_ASSERT((thermal_factor_map_[eb_name] >= 1.0), "*** ERROR: ACE Salt Enhanced D must be greater than or equal to 1!");
+
+    sand_thermal_cond_map_[eb_name] = material_db_->getElementBlockParam<RealType>(eb_name, "ACE Sand Thermal Conductivity", 3.0);
+    ALBANY_ASSERT((sand_thermal_cond_map_[eb_name] >= 0.0), "*** ERROR: ACE Sand Thermal Conductivity must be non-negative!");
+    silt_thermal_cond_map_[eb_name] = material_db_->getElementBlockParam<RealType>(eb_name, "ACE Silt Thermal Conductivity", 4.9);
+    ALBANY_ASSERT((silt_thermal_cond_map_[eb_name] >= 0.0), "*** ERROR: ACE Silt Thermal Conductivity must be non-negative!");
+    clay_thermal_cond_map_[eb_name] = material_db_->getElementBlockParam<RealType>(eb_name, "ACE Clay Thermal Conductivity", 0.4);
+    ALBANY_ASSERT((clay_thermal_cond_map_[eb_name] >= 0.0), "*** ERROR: ACE Clay Thermal Conductivity must be non-negative!");    
+    peat_thermal_cond_map_[eb_name] = material_db_->getElementBlockParam<RealType>(eb_name, "ACE Peat Thermal Conductivity", 0.4);
+    ALBANY_ASSERT((peat_thermal_cond_map_[eb_name] >= 0.0), "*** ERROR: ACE Peat Thermal Conductivity must be non-negative!");  
+
+    sand_heat_capacity_map_[eb_name] = material_db_->getElementBlockParam<RealType>(eb_name, "ACE Sand Heat Capacity", 7.0e+02);
+    ALBANY_ASSERT((sand_heat_capacity_map_[eb_name] >= 0.0), "*** ERROR: ACE Sand Heat Capacity must be non-negative!");
+    silt_heat_capacity_map_[eb_name] = material_db_->getElementBlockParam<RealType>(eb_name, "ACE Silt Heat Capacity", 7.0e+02);
+    ALBANY_ASSERT((silt_heat_capacity_map_[eb_name] >= 0.0), "*** ERROR: ACE Silt Heat Capacity must be non-negative!");
+    clay_heat_capacity_map_[eb_name] = material_db_->getElementBlockParam<RealType>(eb_name, "ACE Clay Heat Capacity", 6.0e+02);
+    ALBANY_ASSERT((clay_heat_capacity_map_[eb_name] >= 0.0), "*** ERROR: ACE Clay Heat Capacity must be non-negative!");    
+    peat_heat_capacity_map_[eb_name] = material_db_->getElementBlockParam<RealType>(eb_name, "ACE Peat Heat Capacity", 1.93e+03);
+    ALBANY_ASSERT((peat_heat_capacity_map_[eb_name] >= 0.0), "*** ERROR: ACE Peat Heat Capacity must be non-negative!"); 
+
+    sand_density_map_[eb_name] = material_db_->getElementBlockParam<RealType>(eb_name, "ACE Sand Density", 2600.0);
+    ALBANY_ASSERT((sand_density_map_[eb_name] >= 0.0), "*** ERROR: ACE Sand Density must be non-negative!");
+    silt_density_map_[eb_name] = material_db_->getElementBlockParam<RealType>(eb_name, "ACE Silt Density", 2500.0);
+    ALBANY_ASSERT((silt_density_map_[eb_name] >= 0.0), "*** ERROR: ACE Silt Density must be non-negative!");
+    clay_density_map_[eb_name] = material_db_->getElementBlockParam<RealType>(eb_name, "ACE Clay Density", 2350.0);
+    ALBANY_ASSERT((clay_density_map_[eb_name] >= 0.0), "*** ERROR: ACE Clay Density must be non-negative!");    
+    peat_density_map_[eb_name] = material_db_->getElementBlockParam<RealType>(eb_name, "ACE Peat Density", 250.0);
+    ALBANY_ASSERT((peat_density_map_[eb_name] >= 0.0), "*** ERROR: ACE Peat Density must be non-negative!"); 
 
     if (material_db_->isElementBlockParam(eb_name, "ACE Time File") == true) {
       std::string const filename = material_db_->getElementBlockParam<std::string>(eb_name, "ACE Time File");

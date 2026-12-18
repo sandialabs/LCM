@@ -106,6 +106,21 @@ class ACEThermalParameters : public PHX::EvaluatorWithBaseImpl<Traits>, public P
                                                       // have different mesh resolution in different blocks,
                                                       // so can be RealType
 
+  std::map<std::string, RealType> sand_thermal_cond_map_;
+  std::map<std::string, RealType> silt_thermal_cond_map_;
+  std::map<std::string, RealType> clay_thermal_cond_map_;
+  std::map<std::string, RealType> peat_thermal_cond_map_;
+
+  std::map<std::string, RealType> sand_heat_capacity_map_;
+  std::map<std::string, RealType> silt_heat_capacity_map_;
+  std::map<std::string, RealType> clay_heat_capacity_map_;
+  std::map<std::string, RealType> peat_heat_capacity_map_;
+
+  std::map<std::string, RealType> sand_density_map_;
+  std::map<std::string, RealType> silt_density_map_;
+  std::map<std::string, RealType> clay_density_map_;
+  std::map<std::string, RealType> peat_density_map_;  
+
   //! Block-dependent params with depth read in from materials.yaml file
   std::map<std::string, std::vector<RealType>> time_map_;  // IKT FIXME?: this is not block dept so can be std::vector
   std::map<std::string, std::vector<RealType>> z_above_mean_sea_level_map_;
